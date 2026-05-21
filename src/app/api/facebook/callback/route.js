@@ -75,8 +75,8 @@ export async function GET(request) {
     const userFacebookId = meData.id;
 
     // Step 4: Get pages — requires pages_show_list scope.
-    // Explicitly request fields so Facebook doesn't omit access_token.
-    const pagesUrl = `https://graph.facebook.com/v22.0/me/accounts?fields=id,name,access_token,tasks&access_token=${longToken}`;
+    // Explicitly request fields so Facebook doesn't omit access_token. Also get instagram_business_account.
+    const pagesUrl = `https://graph.facebook.com/v22.0/me/accounts?fields=id,name,access_token,tasks,instagram_business_account&access_token=${longToken}`;
     const pagesRes = await fetch(pagesUrl);
     const pagesData = await pagesRes.json();
 
@@ -135,19 +135,10 @@ export async function GET(request) {
       const pageToken = page.access_token;
       const pageId = page.id;
       const pageName = page.name;
+      const instagramAccount = page.instagram_business_account || null;
 
-      // Check for linked Instagram Business Account
-      let instagramAccount = null;
-      try {
-        const igUrl = `https://graph.facebook.com/v22.0/${pageId}?fields=instagram_business_account&access_token=${pageToken}`;
-        const igRes = await fetch(igUrl);
-        const igData = await igRes.json();
-        if (igRes.ok && igData.instagram_business_account) {
-          instagramAccount = igData.instagram_business_account;
-          console.log(`Found Instagram Business Account ${instagramAccount.id} linked to Page ${pageName}`);
-        }
-      } catch (e) {
-        console.warn(`Could not check Instagram for page ${pageName}:`, e.message);
+      if (instagramAccount) {
+        console.log(`[Facebook Callback] Found Instagram Business Account ${instagramAccount.id} linked to Page ${pageName}`);
       }
 
       pages.push({
@@ -207,6 +198,9 @@ export async function GET(request) {
     const linkedPage = pages.find(p => p.instagram_business_account);
     if (linkedPage) {
       const igCredentials = {
+        appId,
+        appSecret,
+        accessToken: longToken,
         igBusinessAccountId: linkedPage.instagram_business_account.id,
         pageAccessToken: linkedPage.access_token,
         pageId: linkedPage.id,

@@ -6,10 +6,10 @@
 const API_VERSION = 'v22.0';
 
 async function refreshFacebookToken(credentials) {
-  const { appId, appSecret, accessToken, token_expires_at } = credentials;
+  const { appId, appSecret, accessToken, pageId, token_expires_at } = credentials;
 
-  // If no appId/appSecret stored, cannot refresh
-  if (!appId || !appSecret || !accessToken) {
+  // If no appId/appSecret/pageId stored, cannot refresh
+  if (!appId || !appSecret || !accessToken || !pageId) {
     return { credentials, updated: false };
   }
 
@@ -27,10 +27,21 @@ async function refreshFacebookToken(credentials) {
       throw new Error(data.error?.message || 'Facebook token refresh failed');
     }
 
+    const newUserToken = data.access_token;
+
+    // Fetch the fresh Page Access Token
+    const pageUrl = `https://graph.facebook.com/${API_VERSION}/${pageId}?fields=access_token&access_token=${newUserToken}`;
+    const pageRes = await fetch(pageUrl);
+    const pageData = await pageRes.json();
+
+    if (!pageRes.ok || !pageData.access_token) {
+      throw new Error(pageData.error?.message || 'Facebook page token refresh failed');
+    }
+
     const updatedCredentials = {
       ...credentials,
-      accessToken: data.access_token,
-      pageAccessToken: data.access_token,
+      accessToken: newUserToken,
+      pageAccessToken: pageData.access_token,
       token_expires_at: Date.now() + 5184000000,
     };
 

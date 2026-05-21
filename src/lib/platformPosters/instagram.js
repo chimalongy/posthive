@@ -39,11 +39,74 @@ async function pollContainerStatus(pageAccessToken, creationId, timeoutMs = 1200
   throw new Error('Instagram media processing timed out. The container did not finish within the expected time.');
 }
 
+async function refreshInstagramToken(credentials) {
+  const { appId, appSecret, accessToken, pageId, token_expires_at } = credentials;
+
+  // If no appId/appSecret stored, cannot refresh (e.g. manually connected, not via FB OAuth)
+  if (!appId || !appSecret || !accessToken || !pageId) {
+    return { credentials, updated: false };
+  }
+
+  // Only refresh if token is within 7 days of expiry (or already expired)
+  if (token_expires_at && Date.now() < token_expires_at - 604800000) {
+    return { credentials, updated: false };
+  }
+
+  try {
+    const url = `https://graph.facebook.com/${API_VERSION}/oauth/access_token?grant_type=fb_exchange_token&client_id=${appId}&client_secret=${appSecret}&fb_exchange_token=${accessToken}`;
+    const res = await fetch(url);
+    const data = await res.json();
+
+    if (!res.ok || !data.access_token) {
+      throw new Error(data.error?.message || 'Instagram token exchange failed');
+    }
+
+    const newUserToken = data.access_token;
+
+    // Fetch fresh page access token
+    const pageUrl = `https://graph.facebook.com/${API_VERSION}/${pageId}?fields=access_token&access_token=${newUserToken}`;
+    const pageRes = await fetch(pageUrl);
+    const pageData = await pageRes.json();
+
+    if (!pageRes.ok || !pageData.access_token) {
+      throw new Error(pageData.error?.message || 'Instagram page token refresh failed');
+    }
+
+    const updatedCredentials = {
+      ...credentials,
+      accessToken: newUserToken,
+      pageAccessToken: pageData.access_token,
+      token_expires_at: Date.now() + 5184000000,
+    };
+
+    return { credentials: updatedCredentials, updated: true };
+  } catch (err) {
+    console.warn('Instagram token refresh warning:', err.message);
+    return { credentials, updated: false };
+  }
+}
+
 export async function postToInstagram(credentials, mediaUrl, caption, isVideo, mediaType) {
-  const { igBusinessAccountId, pageAccessToken, pageId } = credentials;
+  if (!mediaUrl) {
+    return { success: false, error: 'Instagram posts require an image or video. Text-only posts are not supported.' };
+  }
+
+  // Attempt token refresh if credentials allow it
+  const refreshResult = await refreshInstagramToken(credentials);
+  const currentCreds = refreshResult.credentials;
+  let updatedTokens = null;
+  if (refreshResult.updated) {
+    updatedTokens = {
+      accessToken: currentCreds.accessToken,
+      pageAccessToken: currentCreds.pageAccessToken,
+      token_expires_at: currentCreds.token_expires_at,
+    };
+  }
+
+  const { igBusinessAccountId, pageAccessToken } = currentCreds;
 
   if (!igBusinessAccountId || !pageAccessToken) {
-    return { success: false, error: 'Missing Instagram Business Account ID or Page Access Token. Connect Facebook first to auto-link Instagram.' };
+    return { success: false, error: 'Missing Instagram Business Account ID or Page Access Token. Connect Facebook first to auto-link Instagram.', updatedTokens };
   }
 
   try {
@@ -66,7 +129,7 @@ export async function postToInstagram(credentials, mediaUrl, caption, isVideo, m
 
       const createData = await createRes.json();
       if (!createRes.ok || !createData.id) {
-        return { success: false, error: createData.error?.message || 'Instagram media container creation failed' };
+        return { success: false, error: createData.error?.message || 'Instagram media container creation failed', updatedTokens };
       }
 
       creationId = createData.id;
@@ -75,10 +138,10 @@ export async function postToInstagram(credentials, mediaUrl, caption, isVideo, m
       try {
         await pollContainerStatus(pageAccessToken, creationId);
       } catch (pollErr) {
-        return { success: false, error: pollErr.message || 'Instagram video processing failed' };
+        return { success: false, error: pollErr.message || 'Instagram video processing failed', updatedTokens };
       }
     } else {
-      // Image: create then publish
+      // Image: create container
       const createRes = await fetch(`${GRAPH_API}/${igBusinessAccountId}/media`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -91,18 +154,11 @@ export async function postToInstagram(credentials, mediaUrl, caption, isVideo, m
 
       const createData = await createRes.json();
       if (!createRes.ok || !createData.id) {
-        return { success: false, error: createData.error?.message || 'Instagram media container creation failed' };
+        return { success: false, error: createData.error?.message || 'Instagram media container creation failed', updatedTokens };
       }
 
       creationId = createData.id;
-
-      // For images, a short poll is still safest
-      try {
-        await pollContainerStatus(pageAccessToken, creationId, 60000);
-      } catch {
-        // Images often publish immediately; if polling fails, we can still try to publish
-        console.warn('Instagram image container polling timed out, attempting publish anyway');
-      }
+      // Image containers are ready to publish immediately. No polling required.
     }
 
     // Step 3: Publish
@@ -117,12 +173,12 @@ export async function postToInstagram(credentials, mediaUrl, caption, isVideo, m
 
     const publishData = await publishRes.json();
     if (!publishRes.ok || !publishData.id) {
-      return { success: false, error: publishData.error?.message || 'Instagram publishing failed' };
+      return { success: false, error: publishData.error?.message || 'Instagram publishing failed', updatedTokens };
     }
 
-    return { success: true, postId: publishData.id };
+    return { success: true, postId: publishData.id, updatedTokens };
   } catch (err) {
     console.error('Instagram Poster Exception:', err);
-    return { success: false, error: err.message || 'Instagram API error' };
+    return { success: false, error: err.message || 'Instagram API error', updatedTokens };
   }
 }
