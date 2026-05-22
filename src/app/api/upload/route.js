@@ -1,6 +1,6 @@
 import { query } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
-import { uploadToR2, deleteFromR2 } from '@/lib/storage';
+import { deleteFromR2 } from '@/lib/storage';
 
 export async function GET() {
   try {
@@ -28,37 +28,25 @@ export async function POST(request) {
       return Response.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
-    const formData = await request.formData();
-    const file = formData.get('file');
+    const { fileName, fileType, bucketPath, publicUrl } = await request.json();
 
-    if (!file) {
-      return Response.json({ error: 'No file provided' }, { status: 400 });
+    if (!fileName || !fileType || !bucketPath || !publicUrl) {
+      return Response.json({ error: 'Missing required metadata fields' }, { status: 400 });
     }
 
-    const fileName = file.name;
-    const fileType = file.type;
-    const arrayBuffer = await file.arrayBuffer();
-    const buffer = Buffer.from(arrayBuffer);
-
-    const timestamp = Date.now();
-    const path = `${user.id}/${timestamp}_${fileName}`;
-
-    // 1. Upload to Cloudflare R2
-    const publicUrl = await uploadToR2(buffer, path, fileType);
-
-    // 2. Persist metadata in Neon Database
+    // Persist metadata in Neon Database
     const dbRes = await query(
       `INSERT INTO media_uploads (user_id, file_name, file_type, bucket_path, public_url)
        VALUES ($1, $2, $3, $4, $5)
        RETURNING *`,
-      [user.id, fileName, fileType, path, publicUrl]
-    );
+      [user.id, fileName, fileType, bucketPath, publicUrl]
+      );
 
     return Response.json(dbRes.rows[0]);
 
   } catch (err) {
-    console.error('File Upload Error:', err);
-    return Response.json({ error: err.message || 'File upload failed' }, { status: 500 });
+    console.error('Database Persistence Error:', err);
+    return Response.json({ error: err.message || 'Failed to save file metadata' }, { status: 500 });
   }
 }
 

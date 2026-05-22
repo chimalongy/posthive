@@ -57,18 +57,64 @@ export default function MediaUploader({ onUpload }) {
     setError('');
     
     try {
-      const formData = new FormData();
-      formData.append('file', file);
-
-      // Upload directly via PostHive unified /api/upload endpoint
-      const res = await fetch('/api/upload', {
+      // 1. Get S3 Presigned PUT URL from Next.js serverless route
+      const presignRes = await fetch('/api/upload/presign', {
         method: 'POST',
-        body: formData,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fileName: file.name,
+          fileType: file.type,
+        }),
       });
 
-      const dbData = await res.json();
-      if (!res.ok) {
-        throw new Error(dbData.error || 'Failed to upload file');
+      const presignData = await presignRes.json();
+      if (!presignRes.ok) {
+        throw new Error(presignData.error || 'Failed to generate secure upload path');
+      }
+
+      const { presignedUrl, bucketPath, publicUrl } = presignData;
+
+      // 2. Perform direct PUT upload to Cloudflare R2 via XMLHttpRequest to track progress
+      await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open('PUT', presignedUrl, true);
+        xhr.setRequestHeader('Content-Type', file.type);
+
+        xhr.upload.onprogress = (event) => {
+          if (event.lengthComputable) {
+            const percentComplete = Math.round((event.loaded / event.total) * 100);
+            // Cap at 99% until the DB transaction finishes successfully
+            setProgress(Math.min(percentComplete, 99));
+          }
+        };
+
+        xhr.onload = () => {
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve();
+          } else {
+            reject(new Error(`Direct R2 upload failed with status ${xhr.status}`));
+          }
+        };
+
+        xhr.onerror = () => reject(new Error('Network error during direct R2 upload'));
+        xhr.send(file);
+      });
+
+      // 3. Save file metadata in Neon Database
+      const registerRes = await fetch('/api/upload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          fileName: file.name,
+          fileType: file.type,
+          bucketPath,
+          publicUrl,
+        }),
+      });
+
+      const dbData = await registerRes.json();
+      if (!registerRes.ok) {
+        throw new Error(dbData.error || 'Failed to register uploaded file metadata');
       }
 
       setProgress(100);
@@ -161,13 +207,13 @@ export default function MediaUploader({ onUpload }) {
             <div className="mb-3 space-y-2">
               <div className="h-2 bg-zinc-100 dark:bg-zinc-800 rounded-full overflow-hidden">
                 <div
-                  className="h-full bg-indigo-600 animate-pulse"
-                  style={{ width: '100%' }}
+                  className="h-full bg-indigo-600 transition-all duration-300"
+                  style={{ width: `${progress}%` }}
                 />
               </div>
               <p className="text-xs text-zinc-500 flex items-center gap-2">
                 <Loader2 className="w-3 h-3 animate-spin" />
-                Uploading directly to secure storage...
+                Uploading to Cloudflare R2... {progress}%
               </p>
             </div>
           )}

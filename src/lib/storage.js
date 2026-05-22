@@ -1,4 +1,5 @@
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 
 const r2Client = new S3Client({
   region: 'auto',
@@ -10,7 +11,25 @@ const r2Client = new S3Client({
 });
 
 const BUCKET_NAME = process.env.R2_BUCKET_NAME || 'posthive';
-const PUBLIC_URL = (process.env.NEXT_PUBLIC_R2_PUBLIC_URL || '').replace(/\/$/, '');
+export const PUBLIC_URL = (process.env.NEXT_PUBLIC_R2_PUBLIC_URL || '').replace(/\/$/, '');
+
+/**
+ * Generate a presigned PUT URL for direct browser-to-R2 upload
+ * @param {string} path - Storage path/key (e.g. "userId/timestamp_filename.jpg")
+ * @param {string} contentType - MIME type of the file
+ * @returns {Promise<string>} Presigned URL
+ */
+export async function getPresignedUploadUrl(path, contentType) {
+  const command = new PutObjectCommand({
+    Bucket: BUCKET_NAME,
+    Key: path,
+    ContentType: contentType,
+  });
+
+  // URL will expire in 15 minutes (900 seconds)
+  const presignedUrl = await getSignedUrl(r2Client, command, { expiresIn: 900 });
+  return presignedUrl;
+}
 
 /**
  * Upload a file to Cloudflare R2
