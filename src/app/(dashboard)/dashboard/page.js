@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { createClient } from '@/lib/supabaseBrowser';
 import { Layers, Upload, FileText, ArrowRight, Image, Video } from 'lucide-react';
 
 export default function DashboardPage() {
@@ -15,25 +14,22 @@ export default function DashboardPage() {
 
   useEffect(() => {
     const fetchData = async () => {
-      const supabase = createClient();
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) return;
-
-      const userId = user.id;
-
-      const [profileRes, platformsRes, uploadsRes, postsRes] = await Promise.all([
-        supabase.from('profiles').select('full_name').eq('id', userId).single(),
-        supabase.from('connected_platforms').select('id').eq('user_id', userId).eq('is_active', true),
-        supabase.from('media_uploads').select('id', { count: 'exact' }).eq('user_id', userId),
-        supabase.from('posts').select('*, media_uploads(file_type, public_url)').eq('user_id', userId).order('created_at', { ascending: false }).limit(5),
-      ]);
-
-      setProfile(profileRes.data);
-      setPlatformCount(platformsRes.data?.length || 0);
-      setUploadCount(uploadsRes.data?.length || 0);
-      setPostCount(postsRes.data?.length || 0);
-      setPosts(postsRes.data || []);
-      setLoading(false);
+      try {
+        const res = await fetch('/api/dashboard/summary');
+        if (!res.ok) {
+          throw new Error('Failed to fetch dashboard data');
+        }
+        const data = await res.json();
+        setProfile(data.profile);
+        setPlatformCount(data.platformCount);
+        setUploadCount(data.uploadCount);
+        setPostCount(data.postCount);
+        setPosts(data.posts || []);
+      } catch (err) {
+        console.error('Error fetching dashboard summary:', err);
+      } finally {
+        setLoading(false);
+      }
     };
 
     fetchData();

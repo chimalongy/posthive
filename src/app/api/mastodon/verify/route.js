@@ -1,24 +1,23 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabaseServer';
+import { getSessionUser } from '@/lib/auth';
+import { query } from '@/lib/db';
 
 export async function GET() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-
+  const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  // 1. Fetch credentials from Database
-  const { data: record, error: dbError } = await supabase
-    .from('connected_platforms')
-    .select('credentials, is_active, connected_at')
-    .eq('user_id', user.id)
-    .eq('platform', 'mastodon')
-    .single();
+  // 1. Fetch credentials from Database using Neon
+  const dbRes = await query(
+    "SELECT credentials, is_active, connected_at FROM connected_platforms WHERE user_id = $1 AND platform = 'mastodon'",
+    [user.id]
+  );
+  
+  const record = dbRes.rows[0];
 
-  if (dbError || !record) {
-    return NextResponse.json({ error: 'No Mastodon connection record found', dbError }, { status: 404 });
+  if (!record) {
+    return NextResponse.json({ error: 'No Mastodon connection record found' }, { status: 404 });
   }
 
   const { instanceUrl, accessToken, username } = record.credentials || {};

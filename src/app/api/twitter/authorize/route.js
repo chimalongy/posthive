@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabaseServer';
+import { getSessionUser } from '@/lib/auth';
+import { query } from '@/lib/db';
 import crypto from 'crypto';
 
 // ---------------------------------------------------------------------------
@@ -62,24 +63,19 @@ export async function GET(request) {
   }
 
   // ── 1. Authenticate the user ──────────────────────────────────────────────
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-
+  const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
   // ── 2. Fetch the stored API Key Secret ────────────────────────────────────
-  const { data: record, error: dbError } = await supabase
-    .from('connected_platforms')
-    .select('credentials')
-    .eq('user_id', user.id)
-    .eq('platform', 'twitter')
-    .single();
+  const dbRes = await query(
+    "SELECT credentials FROM connected_platforms WHERE user_id = $1 AND platform = 'twitter'",
+    [user.id]
+  );
+  const record = dbRes.rows[0];
 
-  if (dbError || !record?.credentials?.apiKeySecret) {
+  if (!record?.credentials?.apiKeySecret) {
     return NextResponse.json(
       { error: 'Twitter credentials not found. Please save your API Key and API Key Secret first.' },
       { status: 400 }
@@ -134,8 +130,6 @@ export async function GET(request) {
   }
 
   // ── 4. Redirect the user to Twitter's authorization page ─────────────────
-  // Store the request token secret in an httpOnly cookie so we can use it in
-  // the callback to exchange for the permanent access token.
   const authorizeUrl = `https://api.twitter.com/oauth/authorize?oauth_token=${tokenData.oauth_token}`;
 
   const response = NextResponse.redirect(authorizeUrl);
@@ -143,7 +137,7 @@ export async function GET(request) {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
-    maxAge: 600, // 10 minutes — enough time for the user to authorize
+    maxAge: 600, // 10 minutes
     path: '/',
   });
 

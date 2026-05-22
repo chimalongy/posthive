@@ -2,7 +2,6 @@
 
 import { useState, useCallback } from 'react';
 import { Upload, X, Image, Film, Loader2 } from 'lucide-react';
-import { createClient } from '@/lib/supabaseBrowser';
 
 export default function MediaUploader({ onUpload }) {
   const [file, setFile] = useState(null);
@@ -24,7 +23,6 @@ export default function MediaUploader({ onUpload }) {
       return;
     }
 
-    // Optional: Check local size limit (e.g. 80MB)
     if (selectedFile.size > 80 * 1024 * 1024) {
       setError('File is too large. Max limit is 80MB.');
       return;
@@ -57,67 +55,20 @@ export default function MediaUploader({ onUpload }) {
     setUploading(true);
     setProgress(0);
     setError('');
-
-    const supabase = createClient();
     
     try {
-      // 1. Get current user
-      const { data: { user } } = await supabase.auth.getUser();
-      if (!user) throw new Error('Please log in to upload media.');
+      const formData = new FormData();
+      formData.append('file', file);
 
-      const fileName = file.name;
-      const fileType = file.type;
-      const timestamp = Date.now();
-      const path = `${user.id}/${timestamp}_${fileName}`;
-      const bucketName = 'posthive'; // Match your Supabase bucket name
-
-      // 2. Upload directly to Supabase Storage
-      const { data: uploadData, error: uploadError } = await supabase.storage
-        .from(bucketName)
-        .upload(path, file, {
-          contentType: fileType,
-          cacheControl: '3600',
-          upsert: false,
-        });
-
-      if (uploadError) {
-        console.error('Supabase Storage Error:', uploadError);
-        // If bucket doesn't exist or policy is missing
-        if (uploadError.message.includes('bucket not found')) {
-          throw new Error('Storage bucket "posthive" not found. Please create it in Supabase.');
-        }
-        if (uploadError.message.includes('row-level security policy')) {
-          throw new Error('Storage RLS Error: Your Supabase storage bucket "posthive" is missing policies. Please enable "Insert" access for authenticated users in the storage dashboard.');
-        }
-        throw uploadError;
-      }
-
-      setProgress(50); // Direct upload doesn't have easy progress in SDK, we simulate or just show active
-
-      // 3. Get Public URL
-      const { data: urlData } = supabase.storage.from(bucketName).getPublicUrl(path);
-      const publicUrl = urlData?.publicUrl;
-
-      // 4. Save metadata to DB via API (to keep logic centralized and secure)
-      console.log('Saving metadata to DB...');
-      const res = await fetch('/api/upload/metadata', {
+      // Upload directly via PostHive unified /api/upload endpoint
+      const res = await fetch('/api/upload', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          file_name: fileName,
-          file_type: fileType,
-          bucket_path: path,
-          public_url: publicUrl,
-        }),
+        body: formData,
       });
 
       const dbData = await res.json();
       if (!res.ok) {
-        console.error('Metadata API Error:', dbData.error);
-        if (dbData.error?.includes('row-level security policy')) {
-          throw new Error('Database RLS Error: Metadata save failed. The server was unable to verify your permission to create this record.');
-        }
-        throw new Error(dbData.error || 'Failed to save metadata');
+        throw new Error(dbData.error || 'Failed to upload file');
       }
 
       setProgress(100);

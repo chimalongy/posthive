@@ -1,229 +1,201 @@
-import { createClient as createServerClient } from '@/lib/supabaseServer';
+import { query } from '@/lib/db';
+import { getSessionUser } from '@/lib/auth';
 
 export async function GET() {
-  const supabase = await createServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
-
+  const user = await getSessionUser();
   if (!user) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const userId = user.id;
 
-  const { data, error } = await supabase
-    .from('connected_platforms')
-    .select('id, platform, connected_at, is_active, credentials')
-    .eq('user_id', userId)
-    .eq('is_active', true);
-
-  if (error) {
+  try {
+    const res = await query(
+      'SELECT id, platform, connected_at, is_active, credentials FROM connected_platforms WHERE user_id = $1 AND is_active = true',
+      [userId]
+    );
+    return Response.json({ platforms: res.rows || [] });
+  } catch (error) {
+    console.error('Failed to get platforms:', error);
     return Response.json({ error: error.message }, { status: 500 });
   }
-
-  return Response.json({ platforms: data || [] });
 }
 
 export async function POST(request) {
-  const supabase = await createServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
-
+  const user = await getSessionUser();
   if (!user) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const userId = user.id;
 
-  const body = await request.json();
-  const { platform, credentials } = body;
+  try {
+    const body = await request.json();
+    const { platform, credentials } = body;
 
-  if (!platform || !credentials) {
-    return Response.json({ error: 'Missing platform or credentials' }, { status: 400 });
-  }
-
-  // Trim all string credential values to prevent space-related errors
-  const trimmedCredentials = {};
-  for (const [key, value] of Object.entries(credentials)) {
-    trimmedCredentials[key] = typeof value === 'string' ? value.trim() : value;
-  }
-
-  const { data: existing } = await supabase
-    .from('connected_platforms')
-    .select('id')
-    .eq('user_id', userId)
-    .eq('platform', platform)
-    .maybeSingle();
-
-  if (existing) {
-    const { error } = await supabase
-      .from('connected_platforms')
-      .update({ credentials: trimmedCredentials, is_active: true, connected_at: new Date().toISOString() })
-      .eq('id', existing.id);
-
-    if (error) {
-      return Response.json({ error: error.message }, { status: 500 });
-    }
-  } else {
-    const { error } = await supabase
-      .from('connected_platforms')
-      .insert({ user_id: userId, platform, credentials: trimmedCredentials });
-
-    if (error) {
-      return Response.json({ error: error.message }, { status: 500 });
-    }
-  }
-
-  if (platform === 'facebook') {
-    const redirectUrl = `/api/facebook/authorize?appId=${encodeURIComponent(trimmedCredentials.appId)}`;
-    return Response.json({ success: true, redirectUrl });
-  }
-
-  if (platform === 'tiktok') {
-    const redirectUrl = `/api/tiktok/authorize?client_key=${encodeURIComponent(trimmedCredentials.clientKey)}&is_sandbox=${trimmedCredentials.isSandbox}`;
-    return Response.json({ success: true, redirectUrl });
-  }
-
-  if (platform === 'youtube') {
-    const redirectUrl = `/api/youtube/authorize?clientId=${encodeURIComponent(trimmedCredentials.clientId)}`;
-    return Response.json({ success: true, redirectUrl });
-  }
-
-  if (platform === 'twitter') {
-    const redirectUrl = `/api/twitter/authorize?apiKey=${encodeURIComponent(trimmedCredentials.apiKey)}`;
-    return Response.json({ success: true, redirectUrl });
-  }
-
-  if (platform === 'bluesky') {
-    const { identifier, password } = trimmedCredentials;
-    if (!identifier || !password) {
-      return Response.json({ error: 'Missing Bluesky identifier or password' }, { status: 400 });
+    if (!platform || !credentials) {
+      return Response.json({ error: 'Missing platform or credentials' }, { status: 400 });
     }
 
-    // Verify app password immediately by creating a session
-    const verifyRes = await fetch('https://bsky.social/xrpc/com.atproto.server.createSession', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier, password }),
-    });
-
-    if (!verifyRes.ok) {
-      const errData = await verifyRes.json().catch(() => ({}));
-      const errMsg = errData.message ?? 'Invalid handle or App Password.';
-      return Response.json({ error: `Bluesky authentication failed: ${errMsg}` }, { status: 400 });
+    // Trim all string credential values to prevent space-related errors
+    const trimmedCredentials = {};
+    for (const [key, value] of Object.entries(credentials)) {
+      trimmedCredentials[key] = typeof value === 'string' ? value.trim() : value;
     }
 
-    const sessionData = await verifyRes.json();
-    const updatedCredentials = {
-      ...trimmedCredentials,
-      session: {
-        did: sessionData.did,
-        handle: sessionData.handle,
-        accessJwt: sessionData.accessJwt,
-        refreshJwt: sessionData.refreshJwt,
+    // Upsert into connected_platforms
+    await query(
+      `INSERT INTO connected_platforms (user_id, platform, credentials, is_active, connected_at)
+       VALUES ($1, $2, $3::jsonb, true, NOW())
+       ON CONFLICT (user_id, platform)
+       DO UPDATE SET credentials = EXCLUDED.credentials, is_active = true, connected_at = NOW()`,
+      [userId, platform, JSON.stringify(trimmedCredentials)]
+    );
+
+    if (platform === 'facebook') {
+      const redirectUrl = `/api/facebook/authorize?appId=${encodeURIComponent(trimmedCredentials.appId)}`;
+      return Response.json({ success: true, redirectUrl });
+    }
+
+    if (platform === 'tiktok') {
+      const redirectUrl = `/api/tiktok/authorize?client_key=${encodeURIComponent(trimmedCredentials.clientKey)}&is_sandbox=${trimmedCredentials.isSandbox}`;
+      return Response.json({ success: true, redirectUrl });
+    }
+
+    if (platform === 'youtube') {
+      const redirectUrl = `/api/youtube/authorize?clientId=${encodeURIComponent(trimmedCredentials.clientId)}`;
+      return Response.json({ success: true, redirectUrl });
+    }
+
+    if (platform === 'twitter') {
+      const redirectUrl = `/api/twitter/authorize?apiKey=${encodeURIComponent(trimmedCredentials.apiKey)}`;
+      return Response.json({ success: true, redirectUrl });
+    }
+
+    if (platform === 'bluesky') {
+      const { identifier, password } = trimmedCredentials;
+      if (!identifier || !password) {
+        return Response.json({ error: 'Missing Bluesky identifier or password' }, { status: 400 });
       }
-    };
 
-    // Update with session details and activate
-    const { error: updateError } = await supabase
-      .from('connected_platforms')
-      .update({
-        credentials: updatedCredentials,
-        is_active: true,
-        connected_at: new Date().toISOString()
-      })
-      .eq('user_id', userId)
-      .eq('platform', 'bluesky');
+      // Verify app password immediately by creating a session
+      const verifyRes = await fetch('https://bsky.social/xrpc/com.atproto.server.createSession', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ identifier, password }),
+      });
 
-    if (updateError) {
-      return Response.json({ error: updateError.message }, { status: 500 });
+      if (!verifyRes.ok) {
+        const errData = await verifyRes.json().catch(() => ({}));
+        const errMsg = errData.message ?? 'Invalid handle or App Password.';
+        return Response.json({ error: `Bluesky authentication failed: ${errMsg}` }, { status: 400 });
+      }
+
+      const sessionData = await verifyRes.json();
+      const updatedCredentials = {
+        ...trimmedCredentials,
+        session: {
+          did: sessionData.did,
+          handle: sessionData.handle,
+          accessJwt: sessionData.accessJwt,
+          refreshJwt: sessionData.refreshJwt,
+        }
+      };
+
+      // Update with session details and activate
+      await query(
+        `UPDATE connected_platforms 
+         SET credentials = $1::jsonb, is_active = true, connected_at = NOW() 
+         WHERE user_id = $2 AND platform = $3`,
+        [JSON.stringify(updatedCredentials), userId, 'bluesky']
+      );
+
+      return Response.json({ success: true });
+    }
+
+    if (platform === 'mastodon') {
+      const { instanceUrl } = trimmedCredentials;
+      if (!instanceUrl) {
+        return Response.json({ error: 'Missing Mastodon instance URL' }, { status: 400 });
+      }
+
+      // Normalize URL
+      let normalizedUrl = instanceUrl;
+      if (!/^https?:\/\//i.test(normalizedUrl)) {
+        normalizedUrl = `https://${normalizedUrl}`;
+      }
+      normalizedUrl = normalizedUrl.replace(/\/$/, '');
+
+      const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
+      const redirectUri = `${appUrl}/api/mastodon/callback`;
+
+      // Dynamic app registration on the user's specific instance
+      const regRes = await fetch(`${normalizedUrl}/api/v1/apps`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          client_name: 'PostHive',
+          redirect_uris: redirectUri,
+          scopes: 'read write',
+          website: appUrl,
+        }),
+      });
+
+      if (!regRes.ok) {
+        const errText = await regRes.text();
+        return Response.json({ error: `Failed to register App on instance ${normalizedUrl}: ${errText}` }, { status: 400 });
+      }
+
+      const regData = await regRes.json();
+      const { client_id, client_secret } = regData;
+
+      const updatedCredentials = {
+        ...trimmedCredentials,
+        instanceUrl: normalizedUrl,
+        clientId: client_id,
+        clientSecret: client_secret,
+      };
+
+      await query(
+        `UPDATE connected_platforms 
+         SET credentials = $1::jsonb 
+         WHERE user_id = $2 AND platform = $3`,
+        [JSON.stringify(updatedCredentials), userId, 'mastodon']
+      );
+
+      const authorizeUrl = `${normalizedUrl}/oauth/authorize?client_id=${encodeURIComponent(client_id)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=read+write&state=${encodeURIComponent(normalizedUrl)}`;
+
+      return Response.json({ success: true, redirectUrl: authorizeUrl });
     }
 
     return Response.json({ success: true });
+  } catch (error) {
+    console.error('Failed to post platform credentials:', error);
+    return Response.json({ error: error.message }, { status: 500 });
   }
-
-  if (platform === 'mastodon') {
-    const { instanceUrl } = trimmedCredentials;
-    if (!instanceUrl) {
-      return Response.json({ error: 'Missing Mastodon instance URL' }, { status: 400 });
-    }
-
-    // Normalize URL
-    let normalizedUrl = instanceUrl;
-    if (!/^https?:\/\//i.test(normalizedUrl)) {
-      normalizedUrl = `https://${normalizedUrl}`;
-    }
-    normalizedUrl = normalizedUrl.replace(/\/$/, '');
-
-    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
-    const redirectUri = `${appUrl}/api/mastodon/callback`;
-
-    // Dynamic app registration on the user's specific instance
-    const regRes = await fetch(`${normalizedUrl}/api/v1/apps`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        client_name: 'PostHive',
-        redirect_uris: redirectUri,
-        scopes: 'read write',
-        website: appUrl,
-      }),
-    });
-
-    if (!regRes.ok) {
-      const errText = await regRes.text();
-      return Response.json({ error: `Failed to register App on instance ${normalizedUrl}: ${errText}` }, { status: 400 });
-    }
-
-    const regData = await regRes.json();
-    const { client_id, client_secret } = regData;
-
-    const updatedCredentials = {
-      ...trimmedCredentials,
-      instanceUrl: normalizedUrl,
-      clientId: client_id,
-      clientSecret: client_secret,
-    };
-
-    const { error: updateError } = await supabase
-      .from('connected_platforms')
-      .update({ credentials: updatedCredentials })
-      .eq('user_id', userId)
-      .eq('platform', 'mastodon');
-
-    if (updateError) {
-      return Response.json({ error: updateError.message }, { status: 500 });
-    }
-
-    const authorizeUrl = `${normalizedUrl}/oauth/authorize?client_id=${encodeURIComponent(client_id)}&redirect_uri=${encodeURIComponent(redirectUri)}&response_type=code&scope=read+write&state=${encodeURIComponent(normalizedUrl)}`;
-
-    return Response.json({ success: true, redirectUrl: authorizeUrl });
-  }
-
-  return Response.json({ success: true });
 }
 
 export async function DELETE(request) {
-  const supabase = await createServerClient();
-  const { data: { user } } = await supabase.auth.getUser();
-
+  const user = await getSessionUser();
   if (!user) {
     return Response.json({ error: 'Unauthorized' }, { status: 401 });
   }
   const userId = user.id;
 
-  const body = await request.json();
-  const { id } = body;
+  try {
+    const body = await request.json();
+    const { id } = body;
 
-  if (!id) {
-    return Response.json({ error: 'Missing id' }, { status: 400 });
-  }
+    if (!id) {
+      return Response.json({ error: 'Missing id' }, { status: 400 });
+    }
 
-  const { error } = await supabase
-    .from('connected_platforms')
-    .delete()
-    .eq('id', id)
-    .eq('user_id', userId);
+    await query(
+      'DELETE FROM connected_platforms WHERE id = $1 AND user_id = $2',
+      [id, userId]
+    );
 
-  if (error) {
+    return Response.json({ success: true });
+  } catch (error) {
+    console.error('Failed to delete platform:', error);
     return Response.json({ error: error.message }, { status: 500 });
   }
-
-  return Response.json({ success: true });
 }

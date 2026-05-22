@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { createClient as createUserClient } from '@/lib/supabaseServer';
-import { createClient as createServiceClient } from '@supabase/supabase-js';
+import { getSessionUser } from '@/lib/auth';
+import { query } from '@/lib/db';
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
@@ -25,27 +25,21 @@ export async function GET(request) {
 
   try {
     // 1. Authenticate user
-    const supabaseUser = await createUserClient();
-    const { data: { user } } = await supabaseUser.auth.getUser();
+    const user = await getSessionUser();
 
     if (!user) {
       throw new Error('User is not authenticated');
     }
 
-    // 2. Fetch the client credentials stored in Supabase
-    const supabase = createServiceClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL,
-      process.env.SUPABASE_SERVICE_ROLE_KEY
+    // 2. Fetch the client credentials stored in Neon
+    const dbRes = await query(
+      "SELECT id, credentials FROM connected_platforms WHERE user_id = $1 AND platform = 'mastodon'",
+      [user.id]
     );
 
-    const { data: record, error: fetchError } = await supabase
-      .from('connected_platforms')
-      .select('id, credentials')
-      .eq('user_id', user.id)
-      .eq('platform', 'mastodon')
-      .single();
+    const record = dbRes.rows[0];
 
-    if (fetchError || !record) {
+    if (!record) {
       throw new Error('Mastodon connection record not found in database');
     }
 
@@ -111,18 +105,12 @@ export async function GET(request) {
       displayName,
     };
 
-    const { error: updateError } = await supabase
-      .from('connected_platforms')
-      .update({
-        credentials: updatedCredentials,
-        is_active: true,
-        connected_at: new Date().toISOString(),
-      })
-      .eq('id', record.id);
-
-    if (updateError) {
-      throw new Error(`Failed to save Mastodon connection: ${updateError.message}`);
-    }
+    await query(
+      `UPDATE connected_platforms 
+       SET credentials = $1::jsonb, is_active = true, connected_at = NOW() 
+       WHERE id = $2`,
+      [JSON.stringify(updatedCredentials), record.id]
+    );
 
     return NextResponse.redirect(
       `${appUrl}/dashboard/platforms?success=Mastodon+connected+successfully`

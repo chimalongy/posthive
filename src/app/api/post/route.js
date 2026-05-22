@@ -5,22 +5,71 @@ import { postToYouTube } from '@/lib/platformPosters/youtube';
 import { postToTikTok } from '@/lib/platformPosters/tiktok';
 import { postToBluesky } from '@/lib/platformPosters/bluesky';
 import { postToMastodon } from '@/lib/platformPosters/mastodon';
-import { createClient as createServerClient } from '@/lib/supabaseServer';
+import { query } from '@/lib/db';
+import { getSessionUser } from '@/lib/auth';
+
+export async function GET() {
+  try {
+    const user = await getSessionUser();
+    if (!user) {
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+
+    // 1. Fetch posts for the user
+    const postsRes = await query(
+      'SELECT * FROM posts WHERE user_id = $1 ORDER BY created_at DESC',
+      [user.id]
+    );
+    const posts = postsRes.rows || [];
+
+    // 2. Fetch media details for those posts to build mediaMap
+    const mediaIds = posts.map((p) => p.media_id).filter(Boolean);
+    const mediaMap = {};
+
+    if (mediaIds.length > 0) {
+      const mediaRes = await query(
+        'SELECT id, file_type, public_url FROM media_uploads WHERE id = ANY($1)',
+        [mediaIds]
+      );
+      mediaRes.rows.forEach((m) => {
+        mediaMap[m.id] = m;
+      });
+    }
+
+    return new Response(JSON.stringify({ posts, mediaMap }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  } catch (err) {
+    console.error('GET Posts Error:', err);
+    return new Response(JSON.stringify({ error: 'Internal Server Error' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  }
+}
 
 export async function POST(req) {
   try {
-    const supabase = await createServerClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
+    const user = await getSessionUser();
     if (!user) {
-      return new Response(JSON.stringify({ error: 'Unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ error: 'Unauthorized' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
 
     const body = await req.json();
     const { platforms: selectedPlatformNames, caption, media_id } = body;
 
     if (!selectedPlatformNames || !Array.isArray(selectedPlatformNames) || selectedPlatformNames.length === 0) {
-      return new Response(JSON.stringify({ error: 'No platforms selected' }), { status: 400, headers: { 'Content-Type': 'application/json' } });
+      return new Response(JSON.stringify({ error: 'No platforms selected' }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
     }
 
     // 1. Fetch Media details
@@ -29,14 +78,17 @@ export async function POST(req) {
     let mediaType = 'image/jpeg';
 
     if (media_id) {
-      const { data: mediaData, error: mediaError } = await supabase
-        .from('media_uploads')
-        .select('*')
-        .eq('id', media_id)
-        .single();
+      const mediaRes = await query(
+        'SELECT * FROM media_uploads WHERE id = $1 AND user_id = $2',
+        [media_id, user.id]
+      );
+      const mediaData = mediaRes.rows[0];
       
-      if (mediaError || !mediaData) {
-        return new Response(JSON.stringify({ error: 'Media not found' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
+      if (!mediaData) {
+        return new Response(JSON.stringify({ error: 'Media not found' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        });
       }
       
       mediaUrl = mediaData.public_url;
@@ -45,15 +97,11 @@ export async function POST(req) {
     }
 
     // 2. Fetch User's Connected Platforms
-    const { data: connectedPlatforms, error: platformsError } = await supabase
-      .from('connected_platforms')
-      .select('*')
-      .eq('user_id', user.id)
-      .eq('is_active', true);
-    
-    if (platformsError) {
-      return new Response(JSON.stringify({ error: 'Failed to fetch connected platforms' }), { status: 500, headers: { 'Content-Type': 'application/json' } });
-    }
+    const platformsRes = await query(
+      'SELECT * FROM connected_platforms WHERE user_id = $1 AND is_active = TRUE',
+      [user.id]
+    );
+    const connectedPlatforms = platformsRes.rows || [];
 
     const results = [];
 
@@ -97,16 +145,15 @@ export async function POST(req) {
             continue;
         }
 
-        // Attach platform name to result for front-end
         results.push({ ...result, platform: platformName });
 
-        // Update tokens if they were refreshed
+        // Update tokens if they were refreshed during posting
         if (result.updatedTokens) {
           const updated = { ...creds, ...result.updatedTokens };
-          await supabase
-            .from('connected_platforms')
-            .update({ credentials: updated })
-            .eq('id', platformRecord.id);
+          await query(
+            'UPDATE connected_platforms SET credentials = $1 WHERE id = $2',
+            [JSON.stringify(updated), platformRecord.id]
+          );
         }
       } catch (err) {
         console.error(`Posting error for ${platformName}:`, err);
@@ -122,20 +169,28 @@ export async function POST(req) {
     const resultsMap = {};
     results.forEach(r => { resultsMap[r.platform] = r; });
 
-    await supabase
-      .from('posts')
-      .insert({
-        user_id: user.id,
-        media_id: media_id || null,
-        caption: caption || '',
-        platforms: selectedPlatformNames,
-        status: postStatus,
-        results: resultsMap,
-      });
+    await query(
+      `INSERT INTO posts (user_id, media_id, caption, platforms, status, results)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [
+        user.id,
+        media_id || null,
+        caption || '',
+        selectedPlatformNames,
+        postStatus,
+        JSON.stringify(resultsMap)
+      ]
+    );
 
-    return new Response(JSON.stringify({ results }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ results }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
   } catch (err) {
     console.error('Post API Error:', err);
-    return new Response(JSON.stringify({ error: err.message || 'Internal Server Error' }), { status: 500, headers: { 'Content-Type': 'application/json' } });
+    return new Response(JSON.stringify({ error: err.message || 'Internal Server Error' }), {
+      status: 500,
+      headers: { 'Content-Type': 'application/json' },
+    });
   }
 }

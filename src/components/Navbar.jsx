@@ -3,7 +3,6 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { createClient } from '@/lib/supabaseBrowser';
 import { LayoutDashboard, Layers, Upload, FileText, LogOut, Hexagon, Menu, X } from 'lucide-react';
 
 export default function Navbar() {
@@ -15,16 +14,22 @@ export default function Navbar() {
 
   useEffect(() => {
     const getUser = async () => {
-      const supabase = createClient();
-      const { data: { session } } = await supabase.auth.getSession();
-      if (session?.user) {
-        setUser(session.user);
-        const name = session.user.user_metadata?.full_name || session.user.email || '';
-        setInitials(name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2));
+      try {
+        const res = await fetch('/api/auth/me');
+        if (res.ok) {
+          const data = await res.json();
+          if (data.user) {
+            setUser(data.user);
+            const name = data.user.fullName || data.user.email || '';
+            setInitials(name.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2));
+          }
+        }
+      } catch (err) {
+        console.error('Failed to get user session:', err);
       }
     };
     getUser();
-  }, []);
+  }, [pathname]); // Refresh user profile on pathname change to stay in sync
 
   // Close mobile menu when pathname changes
   useEffect(() => {
@@ -32,10 +37,13 @@ export default function Navbar() {
   }, [pathname]);
 
   const handleSignOut = async () => {
-    const supabase = createClient();
-    await supabase.auth.signOut();
-    router.refresh(); // clear server-side session
-    router.push('/login');
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+      router.refresh(); // clear server-side session
+      router.push('/login');
+    } catch (err) {
+      console.error('Failed to sign out:', err);
+    }
   };
 
   const navItems = [

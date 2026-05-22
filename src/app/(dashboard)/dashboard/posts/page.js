@@ -2,7 +2,6 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import PostHistory from '@/components/PostHistory';
-import { createClient } from '@/lib/supabaseBrowser';
 import { Loader2, Plus } from 'lucide-react';
 import Link from 'next/link';
 
@@ -12,29 +11,19 @@ export default function PostsPage() {
   const [loading, setLoading] = useState(true);
 
   const fetchPosts = useCallback(async () => {
-    const supabase = createClient();
-    const { data: postsData } = await supabase
-      .from('posts')
-      .select('*')
-      .order('created_at', { ascending: false });
-
-    if (postsData) {
-      setPosts(postsData);
-
-      const mediaIds = postsData.map((p) => p.media_id).filter(Boolean);
-      if (mediaIds.length > 0) {
-        const { data: mediaData } = await supabase
-          .from('media_uploads')
-          .select('id, file_type, public_url')
-          .in('id', mediaIds);
-
-        const map = {};
-        mediaData?.forEach((m) => (map[m.id] = m));
-        setMediaMap(map);
+    try {
+      const res = await fetch('/api/post');
+      if (!res.ok) {
+        throw new Error('Failed to fetch posts');
       }
+      const data = await res.json();
+      setPosts(data.posts || []);
+      setMediaMap(data.mediaMap || {});
+    } catch (err) {
+      console.error('Error fetching posts:', err);
+    } finally {
+      setLoading(false);
     }
-
-    setLoading(false);
   }, []);
 
   useEffect(() => {

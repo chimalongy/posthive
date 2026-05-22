@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import PlatformSelector from '@/components/PlatformSelector';
-import { createClient } from '@/lib/supabaseBrowser';
 import { Loader2, Image, Video, ArrowLeft, Send } from 'lucide-react';
 
 import { Suspense } from 'react';
@@ -30,17 +29,21 @@ function NewPostContent() {
   const [results, setResults] = useState(null);
 
   const fetchData = useCallback(async () => {
-    const supabase = createClient();
-    const [mediaRes, platformsRes] = await Promise.all([
-      supabase.from('media_uploads').select('*').order('created_at', { ascending: false }).limit(20),
-      fetch('/api/platforms').then((r) => r.json()).catch(() => ({ platforms: [] })),
-    ]);
+    try {
+      const [mediaRes, platformsRes] = await Promise.all([
+        fetch('/api/upload').then((r) => r.json()).catch(() => ({ media: [] })),
+        fetch('/api/platforms').then((r) => r.json()).catch(() => ({ platforms: [] })),
+      ]);
 
-    if (mediaRes.data) setMedia(mediaRes.data);
-    if (platformsRes.platforms) {
-      setConnectedPlatforms(platformsRes.platforms.map((p) => p.platform));
+      if (mediaRes.media) setMedia(mediaRes.media);
+      if (platformsRes.platforms) {
+        setConnectedPlatforms(platformsRes.platforms.map((p) => p.platform));
+      }
+    } catch (err) {
+      console.error('Failed to fetch data:', err);
+    } finally {
+      setFetching(false);
     }
-    setFetching(false);
   }, []);
 
   useEffect(() => {
@@ -114,37 +117,46 @@ function NewPostContent() {
         <form onSubmit={handleSubmit} className="space-y-6">
           <div>
             <label className="text-sm font-medium mb-2 block">Select Media</label>
-            <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3">
-              {media.map((item) => {
-                const isVid = item.file_type?.startsWith('video/');
-                const isSelected = item.id === selectedMediaId;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setSelectedMediaId(item.id)}
-                    className={`relative aspect-square rounded-xl overflow-hidden border-2 transition-all ${
-                      isSelected ? 'border-indigo-600 ring-2 ring-indigo-600/20' : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-400'
-                    }`}
-                  >
-                    {item.public_url && !isVid ? (
-                      <img src={item.public_url} alt="" className="w-full h-full object-cover" />
-                    ) : (
-                      <div className="w-full h-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center">
-                        {isVid ? <Video className="w-6 h-6 text-zinc-400" /> : <Image className="w-6 h-6 text-zinc-400" />}
-                      </div>
-                    )}
-                    {isSelected && (
-                      <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center">
-                        <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
-                        </svg>
-                      </div>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
+            {media.length > 0 ? (
+              <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3">
+                {media.map((item) => {
+                  const isVid = item.file_type?.startsWith('video/');
+                  const isSelected = item.id === selectedMediaId;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => setSelectedMediaId(item.id)}
+                      className={`relative aspect-square rounded-xl overflow-hidden border-2 transition-all ${
+                        isSelected ? 'border-indigo-600 ring-2 ring-indigo-600/20' : 'border-zinc-200 dark:border-zinc-800 hover:border-zinc-400'
+                      }`}
+                    >
+                      {item.public_url && !isVid ? (
+                        <img src={item.public_url} alt="" className="w-full h-full object-cover" />
+                      ) : (
+                        <div className="w-full h-full bg-zinc-100 dark:bg-zinc-800 flex items-center justify-center">
+                          {isVid ? <Video className="w-6 h-6 text-zinc-400" /> : <Image className="w-6 h-6 text-zinc-400" />}
+                        </div>
+                      )}
+                      {isSelected && (
+                        <div className="absolute top-2 right-2 w-5 h-5 rounded-full bg-indigo-600 text-white flex items-center justify-center">
+                          <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={3}>
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+                          </svg>
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-xl border border-dashed border-zinc-300 dark:border-zinc-700 p-6 text-center">
+                <p className="text-sm text-zinc-500">No media available. Please upload media first.</p>
+                <Link href="/dashboard/upload" className="text-indigo-600 hover:underline text-sm font-medium mt-2 inline-block">
+                  Go to Media Library
+                </Link>
+              </div>
+            )}
             {selectedMedia && (
               <div className="mt-4 rounded-xl overflow-hidden bg-zinc-100 dark:bg-zinc-800 max-h-64">
                 {isVideo ? (

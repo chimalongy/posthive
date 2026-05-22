@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { query } from '@/lib/db';
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
@@ -23,20 +23,15 @@ export async function GET(request) {
       throw new Error('Invalid state parameters');
     }
 
-    // Fetch appSecret from the database — it was saved during the connect step.
-    // We intentionally do NOT pass secrets through URL state parameters.
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    const supabase = createClient(supabaseUrl, serviceRoleKey);
+    // Fetch credentials from the database using Neon
+    const dbRes = await query(
+      "SELECT credentials FROM connected_platforms WHERE user_id = $1 AND platform = 'facebook'",
+      [userId]
+    );
 
-    const { data: platformRecord, error: fetchError } = await supabase
-      .from('connected_platforms')
-      .select('credentials')
-      .eq('user_id', userId)
-      .eq('platform', 'facebook')
-      .single();
+    const platformRecord = dbRes.rows[0];
 
-    if (fetchError || !platformRecord?.credentials?.appSecret) {
+    if (!platformRecord?.credentials?.appSecret) {
       throw new Error('Facebook credentials not found. Please save your App ID and App Secret first.');
     }
 
@@ -74,13 +69,11 @@ export async function GET(request) {
     if (!meRes.ok) throw new Error(meData.error?.message || 'Failed to get user info');
     const userFacebookId = meData.id;
 
-    // Step 4: Get pages — requires pages_show_list scope.
-    // Explicitly request fields so Facebook doesn't omit access_token. Also get instagram_business_account.
+    // Step 4: Get pages
     const pagesUrl = `https://graph.facebook.com/v22.0/me/accounts?fields=id,name,access_token,tasks,instagram_business_account&access_token=${longToken}`;
     const pagesRes = await fetch(pagesUrl);
     const pagesData = await pagesRes.json();
 
-    // Log the raw response to help diagnose permission issues
     console.log('[Facebook Callback] /me/accounts response:', JSON.stringify(pagesData));
 
     if (!pagesRes.ok) {
@@ -89,7 +82,6 @@ export async function GET(request) {
 
     if (!pagesData.data || pagesData.data.length === 0) {
       // Fallback: check if the user manually provided pageId & pageAccessToken
-      // during the credential-entry step (the optional fields in CredentialModal).
       const manualPageId = platformRecord.credentials.pageId;
       const manualPageToken = platformRecord.credentials.pageAccessToken;
 
@@ -104,42 +96,33 @@ export async function GET(request) {
           token_expires_at: Date.now() + 5184000000, // 60 days
         };
 
-        await supabase
-          .from('connected_platforms')
-          .update({
-            credentials: facebookCredentials,
-            is_active: true,
-            connected_at: new Date().toISOString(),
-          })
-          .eq('user_id', userId)
-          .eq('platform', 'facebook');
+        await query(
+          `INSERT INTO connected_platforms (user_id, platform, credentials, is_active, connected_at)
+           VALUES ($1, 'facebook', $2::jsonb, true, NOW())
+           ON CONFLICT (user_id, platform)
+           DO UPDATE SET credentials = EXCLUDED.credentials, is_active = true, connected_at = NOW()`,
+          [userId, JSON.stringify(facebookCredentials)]
+        );
 
         return NextResponse.redirect(
           new URL('/dashboard/platforms?success=Facebook+connected+(manual+page)', request.url)
         );
       }
 
-      // No manual fallback available — throw with diagnostic info
       throw new Error(
-        `No Facebook Pages returned (raw response: ${JSON.stringify(pagesData)}). ` +
-        'Make sure: (1) your Facebook app is in Development mode, ' +
+        `No Facebook Pages returned. Make sure: (1) your Facebook app is in Development mode, ` +
         '(2) you have at least one Facebook Page where you are an Admin, ' +
-        '(3) you granted all permissions on the consent screen, ' +
-        '(4) if your Page is under a Business Manager, grant the "business_management" permission.'
+        '(3) you granted all permissions on the consent screen.'
       );
     }
 
-    // Step 5: Build page list with instagram accounts
+    // Step 5: Build page list
     const pages = [];
     for (const page of pagesData.data) {
       const pageToken = page.access_token;
       const pageId = page.id;
       const pageName = page.name;
       const instagramAccount = page.instagram_business_account || null;
-
-      if (instagramAccount) {
-        console.log(`[Facebook Callback] Found Instagram Business Account ${instagramAccount.id} linked to Page ${pageName}`);
-      }
 
       pages.push({
         id: pageId,
@@ -153,7 +136,7 @@ export async function GET(request) {
     const pageId = pages[0].id;
     const pageName = pages[0].name;
 
-    // Step 6: Update Facebook record (reusing the supabase client from above)
+    // Step 6: Update Facebook record
     const facebookCredentials = {
       appId,
       appSecret,
@@ -166,35 +149,15 @@ export async function GET(request) {
       token_expires_at: Date.now() + 5184000000, // 60 days
     };
 
-    const { data: existingFb } = await supabase
-      .from('connected_platforms')
-      .select('*')
-      .eq('user_id', userId)
-      .eq('platform', 'facebook')
-      .single();
+    await query(
+      `INSERT INTO connected_platforms (user_id, platform, credentials, is_active, connected_at)
+       VALUES ($1, 'facebook', $2::jsonb, true, NOW())
+       ON CONFLICT (user_id, platform)
+       DO UPDATE SET credentials = EXCLUDED.credentials, is_active = true, connected_at = NOW()`,
+      [userId, JSON.stringify(facebookCredentials)]
+    );
 
-    if (existingFb) {
-      await supabase
-        .from('connected_platforms')
-        .update({
-          credentials: facebookCredentials,
-          is_active: true,
-          connected_at: new Date().toISOString()
-        })
-        .eq('id', existingFb.id);
-    } else {
-      await supabase
-        .from('connected_platforms')
-        .insert({
-          user_id: userId,
-          platform: 'facebook',
-          credentials: facebookCredentials,
-          is_active: true,
-          connected_at: new Date().toISOString()
-        });
-    }
-
-    // Step 8: Auto-connect Instagram if linked
+    // Step 7: Auto-connect Instagram if linked
     const linkedPage = pages.find(p => p.instagram_business_account);
     if (linkedPage) {
       const igCredentials = {
@@ -208,33 +171,13 @@ export async function GET(request) {
         token_expires_at: facebookCredentials.token_expires_at,
       };
 
-      const { data: existingIg } = await supabase
-        .from('connected_platforms')
-        .select('*')
-        .eq('user_id', userId)
-        .eq('platform', 'instagram')
-        .single();
-
-      if (existingIg) {
-        await supabase
-          .from('connected_platforms')
-          .update({
-            credentials: igCredentials,
-            is_active: true,
-            connected_at: new Date().toISOString()
-          })
-          .eq('id', existingIg.id);
-      } else {
-        await supabase
-          .from('connected_platforms')
-          .insert({
-            user_id: userId,
-            platform: 'instagram',
-            credentials: igCredentials,
-            is_active: true,
-            connected_at: new Date().toISOString()
-          });
-      }
+      await query(
+        `INSERT INTO connected_platforms (user_id, platform, credentials, is_active, connected_at)
+         VALUES ($1, 'instagram', $2::jsonb, true, NOW())
+         ON CONFLICT (user_id, platform)
+         DO UPDATE SET credentials = EXCLUDED.credentials, is_active = true, connected_at = NOW()`,
+        [userId, JSON.stringify(igCredentials)]
+      );
 
       return NextResponse.redirect(new URL('/dashboard/platforms?success=Facebook+and+Instagram+connected', request.url));
     }

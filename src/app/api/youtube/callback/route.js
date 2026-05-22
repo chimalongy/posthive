@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
+import { query } from '@/lib/db';
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
@@ -23,20 +23,15 @@ export async function GET(request) {
       throw new Error('Invalid state parameters');
     }
 
-    // Initialize Supabase with service role to update the record
-    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-    const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    const supabase = createClient(supabaseUrl, serviceRoleKey);
+    // 1. Get the existing credentials from Neon
+    const dbRes = await query(
+      "SELECT id, credentials FROM connected_platforms WHERE user_id = $1 AND platform = 'youtube'",
+      [userId]
+    );
 
-    // 1. Get the existing credentials (specifically clientSecret)
-    const { data: record, error: fetchError } = await supabase
-      .from('connected_platforms')
-      .select('*')
-      .eq('user_id', userId)
-      .eq('platform', 'youtube')
-      .single();
+    const record = dbRes.rows[0];
 
-    if (fetchError || !record) {
+    if (!record) {
       throw new Error('Platform record not found. Please try again.');
     }
 
@@ -71,24 +66,17 @@ export async function GET(request) {
     const updatedCredentials = {
       ...record.credentials,
       accessToken: tokenData.access_token,
-      refreshToken: tokenData.refresh_token || record.credentials.refreshToken, // Google only sends refresh_token on first consent
+      refreshToken: tokenData.refresh_token || record.credentials.refreshToken,
       token_expires_at: Date.now() + (tokenData.expires_in * 1000),
     };
 
-    const { error: updateError } = await supabase
-      .from('connected_platforms')
-      .update({
-        credentials: updatedCredentials,
-        is_active: true,
-        connected_at: new Date().toISOString()
-      })
-      .eq('id', record.id);
+    await query(
+      `UPDATE connected_platforms 
+       SET credentials = $1::jsonb, is_active = true, connected_at = NOW() 
+       WHERE id = $2`,
+      [JSON.stringify(updatedCredentials), record.id]
+    );
 
-    if (updateError) {
-      throw updateError;
-    }
-
-    // 4. Redirect back to platforms with success
     return NextResponse.redirect(new URL('/dashboard/platforms?success=YouTube+connected', request.url));
 
   } catch (err) {

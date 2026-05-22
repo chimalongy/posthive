@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { createClient } from '@/lib/supabaseServer';
+import { getSessionUser } from '@/lib/auth';
 
 export async function GET(request) {
   const { searchParams } = new URL(request.url);
@@ -10,23 +10,17 @@ export async function GET(request) {
     return NextResponse.json({ error: 'Missing client_key' }, { status: 400 });
   }
 
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-
+  const user = await getSessionUser();
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 
-  // Construct TikTok Authorization URL
-  // Scopes required for PostHive: user.info.basic,video.upload,video.publish
   const scope = 'user.info.basic,video.upload,video.publish';
   const responseType = 'code';
   
-  // Use the APP_URL from environment variables for the redirect URI
   const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
   const redirectUri = `${appUrl.replace(/\/$/, '')}/api/tiktok/callback`;
 
-  // Simplify state - URLSearchParams.set will handle the encoding
   const state = JSON.stringify({
     userId: user.id,
     clientKey,

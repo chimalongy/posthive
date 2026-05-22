@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import { createClient as createUserClient } from '@/lib/supabaseServer';
-import { createClient as createServiceClient } from '@supabase/supabase-js';
+import { getSessionUser } from '@/lib/auth';
+import { query } from '@/lib/db';
 import crypto from 'crypto';
 
 // ---------------------------------------------------------------------------
@@ -78,29 +78,17 @@ export async function GET(request) {
 
   try {
     // ── 1. Identify the logged-in user ─────────────────────────────────────
-    const supabaseUser = await createUserClient();
-    const {
-      data: { user },
-    } = await supabaseUser.auth.getUser();
-
+    const user = await getSessionUser();
     if (!user) throw new Error('User is not authenticated');
 
     // ── 2. Fetch the stored API credentials ────────────────────────────────
-    // We use the service-role client here because the cookie-based session
-    // may not be fully available in the callback redirect context.
-    const supabase = createServiceClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL,
-      process.env.SUPABASE_SERVICE_ROLE_KEY
+    const dbRes = await query(
+      "SELECT id, credentials FROM connected_platforms WHERE user_id = $1 AND platform = 'twitter'",
+      [user.id]
     );
 
-    const { data: record, error: fetchError } = await supabase
-      .from('connected_platforms')
-      .select('id, credentials')
-      .eq('user_id', user.id)
-      .eq('platform', 'twitter')
-      .single();
-
-    if (fetchError || !record) throw new Error('Twitter credential record not found in database');
+    const record = dbRes.rows[0];
+    if (!record) throw new Error('Twitter credential record not found in database');
 
     const { apiKey, apiKeySecret } = record.credentials;
 
@@ -156,16 +144,12 @@ export async function GET(request) {
       twitterUserId: tokenData.user_id || null,
     };
 
-    const { error: updateError } = await supabase
-      .from('connected_platforms')
-      .update({
-        credentials: updatedCredentials,
-        is_active: true,
-        connected_at: new Date().toISOString(),
-      })
-      .eq('id', record.id);
-
-    if (updateError) throw new Error('Failed to save Twitter tokens: ' + updateError.message);
+    await query(
+      `UPDATE connected_platforms 
+       SET credentials = $1::jsonb, is_active = true, connected_at = NOW() 
+       WHERE id = $2`,
+      [JSON.stringify(updatedCredentials), record.id]
+    );
 
     // ── 5. Redirect back to the platforms page with a success message ───────
     const response = NextResponse.redirect(
