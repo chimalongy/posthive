@@ -7,7 +7,7 @@ import CredentialModal from '@/components/CredentialModal';
 import ConnectionGuideModal from '@/components/ConnectionGuideModal';
 import { Loader2 } from 'lucide-react';
 
-const allPlatforms = ['facebook', 'instagram', 'youtube', 'tiktok', 'twitter'];
+const allPlatforms = ['facebook', 'instagram', 'youtube', 'tiktok', 'twitter', 'bluesky', 'mastodon'];
 
 export default function PlatformsPage() {
   return (
@@ -119,6 +119,18 @@ function PlatformsContent() {
       redirectUrl = `/api/tiktok/authorize?client_key=${encodeURIComponent(record.credentials.clientKey)}&is_sandbox=${record.credentials.isSandbox}`;
     } else if (platform === 'twitter') {
       redirectUrl = `/api/twitter/authorize?apiKey=${encodeURIComponent(record.credentials.apiKey)}`;
+    } else if (platform === 'mastodon') {
+      handleConnect('mastodon', { instanceUrl: record.credentials.instanceUrl })
+        .then((data) => {
+          if (data?.redirectUrl) {
+            window.location.href = data.redirectUrl;
+          }
+        })
+        .catch((err) => {
+          setToast({ type: 'error', message: err.message || 'Failed to reconnect Mastodon' });
+          setTimeout(() => setToast(null), 5000);
+        });
+      return;
     }
 
     if (redirectUrl) {

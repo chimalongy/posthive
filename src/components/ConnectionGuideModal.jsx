@@ -154,6 +154,54 @@ const guides = {
       },
     ],
   },
+  bluesky: {
+    name: 'Bluesky',
+    steps: [
+      {
+        title: 'Sign in to Bluesky',
+        desc: 'Go to bsky.app or your preferred Bluesky client and log into your account.',
+        link: 'https://bsky.app/',
+      },
+      {
+        title: 'Go to Settings',
+        desc: 'In the sidebar navigation, click on "Settings".',
+      },
+      {
+        title: 'Navigate to App Passwords',
+        desc: 'Scroll down to the "Advanced" section and click on "App Passwords".',
+        link: 'https://bsky.app/settings/app-passwords',
+      },
+      {
+        title: 'Create an App Password',
+        desc: 'Click "Add App Password", enter a descriptive name (like "PostHive"), and click "Create App Password".',
+      },
+      {
+        title: 'Copy & Paste Credentials',
+        desc: 'Copy the newly generated password. In PostHive, enter your Bluesky handle (e.g., yourname.bsky.social) as the Handle and the copied app password in the password field.',
+      },
+    ],
+  },
+  mastodon: {
+    name: 'Mastodon',
+    steps: [
+      {
+        title: 'Identify Your Instance URL',
+        desc: 'Mastodon is decentralized. You must know which server (instance) your account is hosted on (e.g., mastodon.social, mstdn.social).',
+      },
+      {
+        title: 'Enter Instance URL in PostHive',
+        desc: 'Enter your instance domain (e.g., mastodon.social) in the connection form.',
+      },
+      {
+        title: 'Dynamic Client Registration',
+        desc: 'PostHive will automatically connect to your instance in the background and request permissions to register a temporary application client.',
+      },
+      {
+        title: 'Authorize PostHive',
+        desc: 'You will be redirected to your Mastodon instance to review the connection request and grant "read write" scopes to publish posts and media. Click "Authorize" when prompted.',
+      },
+    ],
+  },
 };
 
 export default function ConnectionGuideModal({ platform, onClose }) {

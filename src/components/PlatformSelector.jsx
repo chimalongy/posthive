@@ -8,6 +8,8 @@ const platforms = [
   { key: 'youtube', name: 'YouTube', icon: Play, color: 'text-red-600', bg: 'bg-red-50 dark:bg-red-900/20', border: 'border-red-200 dark:border-red-800' },
   { key: 'tiktok', name: 'TikTok', icon: Music2, color: 'text-zinc-900 dark:text-white', bg: 'bg-zinc-50 dark:bg-zinc-800/50', border: 'border-zinc-200 dark:border-zinc-700' },
   { key: 'twitter', name: 'Twitter / X', icon: MessageSquare, color: 'text-sky-500', bg: 'bg-sky-50 dark:bg-sky-900/20', border: 'border-sky-200 dark:border-sky-800' },
+  { key: 'bluesky', name: 'Bluesky', icon: Globe, color: 'text-sky-400', bg: 'bg-sky-50 dark:bg-sky-900/20', border: 'border-sky-200 dark:border-sky-800' },
+  { key: 'mastodon', name: 'Mastodon', icon: MessageSquare, color: 'text-violet-600', bg: 'bg-violet-50 dark:bg-violet-900/20', border: 'border-violet-200 dark:border-violet-800' },
 ];
 
 export default function PlatformSelector({ connectedPlatforms, selected, onChange }) {
@@ -78,6 +80,12 @@ export default function PlatformSelector({ connectedPlatforms, selected, onChang
         <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 text-amber-800 dark:text-amber-300 text-sm flex gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
           <p>Twitter: Video uploads require an additional media upload step and may take a moment.</p>
+        </div>
+      )}
+      {selected.includes('bluesky') && (
+        <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 text-amber-800 dark:text-amber-300 text-sm flex gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <p>Bluesky: Video uploads are not currently supported. Only text and images will be published.</p>
         </div>
       )}
     </div>

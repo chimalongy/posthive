@@ -3,6 +3,8 @@ import { postToInstagram } from '@/lib/platformPosters/instagram';
 import { postToTwitter } from '@/lib/platformPosters/twitter';
 import { postToYouTube } from '@/lib/platformPosters/youtube';
 import { postToTikTok } from '@/lib/platformPosters/tiktok';
+import { postToBluesky } from '@/lib/platformPosters/bluesky';
+import { postToMastodon } from '@/lib/platformPosters/mastodon';
 import { createClient as createServerClient } from '@/lib/supabaseServer';
 
 export async function POST(req) {
@@ -83,6 +85,12 @@ export async function POST(req) {
             break;
           case 'tiktok':
             result = await postToTikTok(creds, mediaUrl, caption, mediaType);
+            break;
+          case 'bluesky':
+            result = await postToBluesky(creds, mediaUrl, caption, isVideo, mediaType);
+            break;
+          case 'mastodon':
+            result = await postToMastodon(creds, mediaUrl, caption, isVideo, mediaType);
             break;
           default:
             results.push({ platform: platformName, success: false, error: `Unsupported platform: ${platformName}` });

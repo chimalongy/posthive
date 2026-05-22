@@ -39,6 +39,20 @@ const platformMeta = {
     textColor: 'text-sky-500',
     borderColor: 'border-sky-200 dark:border-sky-800',
   },
+  bluesky: {
+    name: 'Bluesky',
+    icon: Globe,
+    color: 'bg-sky-400',
+    textColor: 'text-sky-400',
+    borderColor: 'border-sky-200 dark:border-sky-800',
+  },
+  mastodon: {
+    name: 'Mastodon',
+    icon: MessageSquare,
+    color: 'bg-violet-600',
+    textColor: 'text-violet-600',
+    borderColor: 'border-violet-200 dark:border-violet-800',
+  },
 };
 
 export default function PlatformCard({ platform, connected, details, onConnect, onDisconnect, onReconnect, onShowGuide }) {
@@ -81,7 +95,7 @@ export default function PlatformCard({ platform, connected, details, onConnect, 
                 <Unlink className="w-4 h-4" />
                 Disconnect
               </button>
-              {(platform === 'youtube' || platform === 'tiktok' || platform === 'twitter' || platform === 'facebook') && (
+              {(platform === 'youtube' || platform === 'tiktok' || platform === 'twitter' || platform === 'facebook' || platform === 'mastodon') && (
                 <button
                   onClick={onReconnect}
                   className="flex-1 flex items-center justify-center gap-2 px-4 py-2 rounded-xl border border-zinc-200 dark:border-zinc-800 text-zinc-700 dark:text-zinc-300 text-sm font-medium hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"

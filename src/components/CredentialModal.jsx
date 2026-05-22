@@ -89,6 +89,27 @@ const platformConfig = {
       'Do NOT use the OAuth 2.0 Client ID / Client Secret — those are different. ' +
       'CRITICAL: Your Developer App MUST be attached to a Project in the X Developer Portal. Standalone Apps cannot access the API v2 endpoints used for posting and will fail with a 403 error. Also, make sure to enable OAuth 1.0a in User Authentication Settings, set permissions to "Read and Write", and regenerate your API Keys after moving the app to a Project.',
   },
+
+  bluesky: {
+    name: 'Bluesky',
+    fields: [
+      { key: 'identifier', label: 'Handle or Email', type: 'text', help: 'https://bsky.app/' },
+      { key: 'password', label: 'App Password', type: 'password', help: 'https://bsky.app/settings/app-passwords' },
+    ],
+    warning:
+      'Enter your Bluesky handle (e.g. yourname.bsky.social) or email, and an App Password. ' +
+      'For security, you should NOT use your main account password. Go to Settings > App Passwords in your Bluesky client to create a dedicated App Password for PostHive.',
+  },
+
+  mastodon: {
+    name: 'Mastodon',
+    fields: [
+      { key: 'instanceUrl', label: 'Instance URL / Domain', type: 'text', help: 'https://joinmastodon.org/servers' },
+    ],
+    warning:
+      'Enter the domain of your Mastodon instance (e.g. mastodon.social, mstdn.social). ' +
+      'PostHive will dynamically register a client app on your instance and redirect you to authorize and log in.',
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -149,7 +170,8 @@ export default function CredentialModal({ platform, onSave, onClose }) {
     platform === 'facebook' ||
     platform === 'youtube' ||
     platform === 'tiktok' ||
-    platform === 'twitter';
+    platform === 'twitter' ||
+    platform === 'mastodon';
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
