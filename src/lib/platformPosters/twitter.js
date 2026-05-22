@@ -385,6 +385,15 @@ export async function postToTwitter(credentials, mediaUrl, caption, isVideo = fa
         tweetData.errors?.[0]?.message ??
         tweetData.detail ??
         JSON.stringify(tweetData);
+
+      // Intercept Project attachment restriction error (403)
+      if (tweetRes.status === 403 && errMsg.toLowerCase().includes('attached to a project')) {
+        return {
+          success: false,
+          error: `Twitter post failed (403): X API v2 requires your App to be inside a Project in the X Developer Portal. Currently, your App is a Standalone App (limited to v1.1). Please: 1) Go to developer.x.com, 2) Create a Project and move your App into it, 3) Enable OAuth 1.0a (Read/Write), 4) Regenerate your Consumer Keys, and 5) Reconnect your Twitter account in PostHive.`
+        };
+      }
+
       return { success: false, error: `Twitter post failed (${tweetRes.status}): ${errMsg}` };
     }
 

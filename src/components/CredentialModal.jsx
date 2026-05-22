@@ -87,7 +87,7 @@ const platformConfig = {
     warning:
       'Enter your OAuth 1.0a API Key and API Key Secret from the X Developer Portal (Keys and Tokens tab). ' +
       'Do NOT use the OAuth 2.0 Client ID / Client Secret — those are different. ' +
-      'Make sure your app has "Read and Write" permissions and that OAuth 1.0a is enabled in User authentication settings.',
+      'CRITICAL: Your Developer App MUST be attached to a Project in the X Developer Portal. Standalone Apps cannot access the API v2 endpoints used for posting and will fail with a 403 error. Also, make sure to enable OAuth 1.0a in User Authentication Settings, set permissions to "Read and Write", and regenerate your API Keys after moving the app to a Project.',
   },
 };
 

@@ -132,29 +132,25 @@ const guides = {
     steps: [
       {
         title: 'Apply for X Developer Account',
-        desc: 'Go to developer.x.com and apply for a developer account. You need at least the Basic tier to post with media.',
+        desc: 'Go to developer.x.com and sign in. You need at least the Free tier to post.',
         link: 'https://developer.x.com/',
       },
       {
-        title: 'Create a New App',
-        desc: 'In the X Developer Portal, go to Projects & Apps → Create App. Give it a name.',
+        title: 'Create a New Project & App',
+        desc: 'In the X Developer Portal, click "+ Add Project" to create a new Project, then create a new App inside it. Do NOT use legacy Standalone Apps, as Standalone Apps cannot access API v2 endpoints and will fail with a 403 error.',
         link: 'https://developer.x.com/en/portal/projects-and-apps',
       },
       {
-        title: 'Enable OAuth 2.0',
-        desc: 'In your app settings, enable "OAuth 2.0" under the Authentication section. Set app type to "Web App" (confidential client).',
+        title: 'Configure User Authentication Settings',
+        desc: 'In your App settings page, click "Set up" under "User authentication settings". Enable "OAuth 1.0a". Set App permissions to "Read and Write" (essential for posting). Set App type to "Web App, Automated App or Bot".',
       },
       {
         title: 'Configure Callback URL',
-        desc: 'Add this exact callback URL: {redirectUri} under "OAuth 2.0 settings".',
+        desc: 'Add this exact callback URL under "Callback URI / Redirect URL" settings: {redirectUri}',
       },
       {
-        title: 'Set Required Scopes',
-        desc: 'Ensure these scopes are selected: tweet.read, tweet.write, users.read, media.write, offline.access.',
-      },
-      {
-        title: 'Get Client ID & Secret',
-        desc: 'Copy the Client ID and Client Secret from "Keys and Tokens". Paste them into PostHive and click "Save & Authorize".',
+        title: 'Get App Credentials',
+        desc: 'Go to the "Keys and Tokens" tab of your App. Copy the "API Key" (Consumer Key) and "API Key Secret" (Consumer Secret). Paste them into PostHive and click "Save & Authorize".',
       },
     ],
   },

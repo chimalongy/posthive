@@ -89,8 +89,28 @@ export async function GET() {
         headers: { Authorization: authHeader },
       });
 
-      const body = await res.json();
-      twitterTest = { status: res.status, ok: res.ok, body };
+      const body = await res.json().catch(() => ({}));
+      
+      if (!res.ok) {
+        const errMsg = body.errors?.[0]?.message ?? body.detail ?? '';
+        if (res.status === 403 && errMsg.toLowerCase().includes('attached to a project')) {
+          twitterTest = {
+            status: res.status,
+            ok: false,
+            error: 'App not attached to a Project. X API v2 endpoints are forbidden for standalone apps. Please log in to developer.x.com, create a Project, move your App inside it, enable OAuth 1.0a (Read/Write), regenerate credentials, and reconnect.',
+            body
+          };
+        } else {
+          twitterTest = {
+            status: res.status,
+            ok: false,
+            error: errMsg || `Twitter verification failed with status code ${res.status}`,
+            body
+          };
+        }
+      } else {
+        twitterTest = { status: res.status, ok: true, body };
+      }
     } catch (err) {
       twitterTest = { error: err.message };
     }
