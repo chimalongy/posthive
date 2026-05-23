@@ -49,7 +49,7 @@ export async function POST(req) {
 
     // 2. Parse request JSON body
     const body = await req.json();
-    const { mediaUrl, caption, platform } = body;
+    const { platform } = body;
 
     if (!platform || typeof platform !== 'string') {
       return new Response(JSON.stringify({ error: 'Missing or invalid "platform" string parameter' }), {
@@ -58,12 +58,36 @@ export async function POST(req) {
       });
     }
 
+    const targetPlatform = platform.toLowerCase();
     const supportedPlatforms = ['facebook', 'instagram', 'twitter', 'youtube', 'tiktok', 'bluesky', 'mastodon'];
-    if (!supportedPlatforms.includes(platform.toLowerCase())) {
+    if (!supportedPlatforms.includes(targetPlatform)) {
       return new Response(JSON.stringify({ error: `Unsupported platform: "${platform}". Must be one of: ${supportedPlatforms.join(', ')}` }), {
         status: 400,
         headers: { 'Content-Type': 'application/json' },
       });
+    }
+
+    const mediaUrl = body.mediaUrl || body.media_url;
+    const caption = body.caption;
+
+    // YouTube specific parameters
+    let youtubeTitle = '';
+    let youtubeDescription = '';
+    let youtubeThumbnailUrl = '';
+
+    if (targetPlatform === 'youtube') {
+      youtubeTitle = body.post_title || body.postTitle;
+      youtubeDescription = body.description;
+      youtubeThumbnailUrl = body.thumbnail_url || body.thumbnailUrl;
+
+      if (!youtubeTitle || !mediaUrl || !youtubeThumbnailUrl || !youtubeDescription) {
+        return new Response(JSON.stringify({
+          error: 'For YouTube posting, you must provide: post_title, media_url, thumbnail_url, and description'
+        }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
     }
 
     // 3. Resolve file type and category if mediaUrl is provided
@@ -111,7 +135,6 @@ export async function POST(req) {
     }
 
     // 4. Check if user's connected platform is connected and active
-    const targetPlatform = platform.toLowerCase();
     const platformRes = await query(
       'SELECT * FROM connected_platforms WHERE user_id = $1 AND platform = $2 AND is_active = TRUE',
       [userId, targetPlatform]
@@ -140,7 +163,7 @@ export async function POST(req) {
         result = await postToTwitter(creds, mediaUrl, caption, isVideo);
         break;
       case 'youtube':
-        result = await postToYouTube(creds, mediaUrl, caption, mediaType);
+        result = await postToYouTube(creds, mediaUrl, youtubeTitle, youtubeDescription, youtubeThumbnailUrl);
         break;
       case 'tiktok':
         result = await postToTikTok(creds, mediaUrl, caption, mediaType);
@@ -189,7 +212,7 @@ export async function POST(req) {
       [
         userId,
         mediaId,
-        caption || '',
+        targetPlatform === 'youtube' ? youtubeTitle : (caption || ''),
         [targetPlatform],
         postStatus,
         JSON.stringify(resultsMap)

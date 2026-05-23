@@ -24,6 +24,12 @@ export default function ApisPage() {
   const [playgroundPlatform, setPlaygroundPlatform] = useState('twitter');
   const [playgroundCaption, setPlaygroundCaption] = useState('Hello world from the PostHive API! 🚀');
   const [playgroundMediaUrl, setPlaygroundMediaUrl] = useState('https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800');
+  
+  // YouTube specific playground states
+  const [playgroundYoutubeTitle, setPlaygroundYoutubeTitle] = useState('My Amazing Video Tutorial');
+  const [playgroundYoutubeDescription, setPlaygroundYoutubeDescription] = useState('Learn how to use PostHive in under 5 minutes with our automated API publishing integrations!');
+  const [playgroundYoutubeThumbnailUrl, setPlaygroundYoutubeThumbnailUrl] = useState('https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800');
+
   const [playgroundResponse, setPlaygroundResponse] = useState(null);
   const [sendingPlayground, setSendingPlayground] = useState(false);
 
@@ -109,17 +115,26 @@ export default function ApisPage() {
     setSendingPlayground(true);
     setPlaygroundResponse(null);
     try {
+      const isYoutube = playgroundPlatform === 'youtube';
+      const bodyPayload = isYoutube ? {
+        platform: 'youtube',
+        post_title: playgroundYoutubeTitle,
+        description: playgroundYoutubeDescription,
+        media_url: playgroundMediaUrl,
+        thumbnail_url: playgroundYoutubeThumbnailUrl,
+      } : {
+        platform: playgroundPlatform,
+        caption: playgroundCaption,
+        mediaUrl: playgroundMediaUrl || undefined,
+      };
+
       const res = await fetch('/api/publish', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${playgroundKey}`,
         },
-        body: JSON.stringify({
-          platform: playgroundPlatform,
-          caption: playgroundCaption,
-          mediaUrl: playgroundMediaUrl || undefined,
-        }),
+        body: JSON.stringify(bodyPayload),
       });
       const data = await res.json();
       setPlaygroundResponse({
@@ -138,26 +153,35 @@ export default function ApisPage() {
     }
   };
 
+  const isYoutube = playgroundPlatform === 'youtube';
+  const youtubePayloadStr = JSON.stringify({
+    platform: 'youtube',
+    post_title: playgroundYoutubeTitle,
+    description: playgroundYoutubeDescription,
+    media_url: playgroundMediaUrl,
+    thumbnail_url: playgroundYoutubeThumbnailUrl
+  }, null, 2);
+
+  const standardPayloadStr = JSON.stringify({
+    platform: playgroundPlatform,
+    caption: playgroundCaption,
+    mediaUrl: playgroundMediaUrl || undefined
+  }, null, 2);
+
+  const currentPayloadStr = isYoutube ? youtubePayloadStr : standardPayloadStr;
+
   const codeSnippets = {
     curl: `curl -X POST "${hostUrl}/api/publish" \\
   -H "Authorization: Bearer ${playgroundKey}" \\
   -H "Content-Type: application/json" \\
-  -d '{
-    "platform": "${playgroundPlatform}",
-    "caption": "${playgroundCaption}",
-    "mediaUrl": "${playgroundMediaUrl}"
-  }'`,
+  -d '${currentPayloadStr.replace(/\n/g, '\n    ')}'`,
     js: `fetch('${hostUrl}/api/publish', {
   method: 'POST',
   headers: {
     'Authorization': 'Bearer ${playgroundKey}',
     'Content-Type': 'application/json'
   },
-  body: JSON.stringify({
-    platform: '${playgroundPlatform}',
-    caption: '${playgroundCaption}',
-    mediaUrl: '${playgroundMediaUrl}'
-  })
+  body: JSON.stringify(${currentPayloadStr.replace(/\n/g, '\n  ')})
 })
 .then(res => res.json())
 .then(data => console.log(data))
@@ -166,11 +190,7 @@ export default function ApisPage() {
 
 async function publishPost() {
   try {
-    const response = await axios.post('${hostUrl}/api/publish', {
-      platform: '${playgroundPlatform}',
-      caption: '${playgroundCaption}',
-      mediaUrl: '${playgroundMediaUrl}'
-    }, {
+    const response = await axios.post('${hostUrl}/api/publish', ${currentPayloadStr.replace(/\n/g, '\n    ')}, {
       headers: {
         'Authorization': 'Bearer ${playgroundKey}',
         'Content-Type': 'application/json'
@@ -191,11 +211,7 @@ headers = {
     "Authorization": "Bearer ${playgroundKey}",
     "Content-Type": "application/json"
 }
-payload = {
-    "platform": "${playgroundPlatform}",
-    "caption": "${playgroundCaption}",
-    "mediaUrl": "${playgroundMediaUrl}"
-}
+payload = ${currentPayloadStr.replace(/\n/g, '\n    ')}
 
 response = requests.post(url, json=payload, headers=headers)
 print(response.status_code)
@@ -379,30 +395,86 @@ print(response.json())`
                     </select>
                   </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5 uppercase tracking-wide">Caption</label>
-                    <textarea
-                      placeholder="Write post content..."
-                      rows={3}
-                      value={playgroundCaption}
-                      onChange={(e) => setPlaygroundCaption(e.target.value)}
-                      className="w-full text-xs px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 transition-colors resize-none"
-                    />
-                  </div>
+                  {playgroundPlatform === 'youtube' ? (
+                    <>
+                      <div>
+                        <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5 uppercase tracking-wide">Video Title</label>
+                        <input
+                          type="text"
+                          placeholder="e.g. Setting up PostHive APIs"
+                          value={playgroundYoutubeTitle}
+                          onChange={(e) => setPlaygroundYoutubeTitle(e.target.value)}
+                          className="w-full text-xs px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 transition-colors"
+                        />
+                      </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5 uppercase tracking-wide flex items-center gap-1.5">
-                      Media URL
-                      <span className="text-[10px] text-zinc-400 dark:text-zinc-500 font-normal lowercase">(optional public image/video URL)</span>
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="https://example.com/image.jpg"
-                      value={playgroundMediaUrl}
-                      onChange={(e) => setPlaygroundMediaUrl(e.target.value)}
-                      className="w-full text-xs px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 transition-colors"
-                    />
-                  </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5 uppercase tracking-wide">Description</label>
+                        <textarea
+                          placeholder="Write video description..."
+                          rows={3}
+                          value={playgroundYoutubeDescription}
+                          onChange={(e) => setPlaygroundYoutubeDescription(e.target.value)}
+                          className="w-full text-xs px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 transition-colors resize-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5 uppercase tracking-wide flex items-center gap-1.5">
+                          Video URL
+                          <span className="text-[10px] text-red-500 font-bold">*Required for YouTube</span>
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="https://example.com/video.mp4"
+                          value={playgroundMediaUrl}
+                          onChange={(e) => setPlaygroundMediaUrl(e.target.value)}
+                          className="w-full text-xs px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 transition-colors"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5 uppercase tracking-wide flex items-center gap-1.5">
+                          Thumbnail URL
+                          <span className="text-[10px] text-red-500 font-bold">*Required for YouTube</span>
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="https://example.com/thumbnail.png"
+                          value={playgroundYoutubeThumbnailUrl}
+                          onChange={(e) => setPlaygroundYoutubeThumbnailUrl(e.target.value)}
+                          className="w-full text-xs px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 transition-colors"
+                        />
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div>
+                        <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5 uppercase tracking-wide">Caption</label>
+                        <textarea
+                          placeholder="Write post content..."
+                          rows={3}
+                          value={playgroundCaption}
+                          onChange={(e) => setPlaygroundCaption(e.target.value)}
+                          className="w-full text-xs px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 transition-colors resize-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5 uppercase tracking-wide flex items-center gap-1.5">
+                          Media URL
+                          <span className="text-[10px] text-zinc-400 dark:text-zinc-500 font-normal lowercase">(optional public image/video URL)</span>
+                        </label>
+                        <input
+                          type="text"
+                          placeholder="https://example.com/image.jpg"
+                          value={playgroundMediaUrl}
+                          onChange={(e) => setPlaygroundMediaUrl(e.target.value)}
+                          className="w-full text-xs px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 transition-colors"
+                        />
+                      </div>
+                    </>
+                  )}
 
                   <button
                     onClick={testApiPublish}

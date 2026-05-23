@@ -4,8 +4,14 @@
 /**
  * Main export for PostHive
  */
-export async function postToYouTube(credentials, mediaUrl, caption) {
+export async function postToYouTube(credentials, mediaUrl, titleOrCaption, description = null, thumbnailUrl = null) {
   const { clientId, clientSecret, refreshToken } = credentials;
+
+  // Handle backward compatibility where the 4th parameter passed from the UI composer is mediaType string (e.g. 'video/mp4')
+  let resolvedDescription = description;
+  if (typeof resolvedDescription === 'string' && (resolvedDescription.includes('/') || resolvedDescription === 'video/mp4')) {
+    resolvedDescription = null;
+  }
 
   if (!clientId || !clientSecret || !refreshToken) {
     return { success: false, error: 'Missing YouTube OAuth credentials' };
@@ -46,10 +52,13 @@ export async function postToYouTube(credentials, mediaUrl, caption) {
 
     // Step 3: Initiate resumable upload
     console.log('Initiating YouTube resumable upload...');
+    const snippetTitle = resolvedDescription ? titleOrCaption : (titleOrCaption?.slice(0, 100) || 'PostHive Upload');
+    const snippetDescription = resolvedDescription || titleOrCaption || '';
+
     const metadata = {
       snippet: {
-        title: caption?.slice(0, 100) || 'PostHive Upload',
-        description: caption || '',
+        title: snippetTitle.slice(0, 100),
+        description: snippetDescription,
         categoryId: '22', // Default: People & Blogs
       },
       status: { 
@@ -116,7 +125,45 @@ export async function postToYouTube(credentials, mediaUrl, caption) {
       // Success (final chunk)
       if (uploadRes.ok) {
         const finalData = await uploadRes.json();
-        return { success: true, postId: finalData.id };
+        const videoId = finalData.id;
+
+        // Step 5: Upload Custom Thumbnail if provided
+        if (thumbnailUrl) {
+          try {
+            console.log(`Fetching custom thumbnail from: ${thumbnailUrl}`);
+            const thumbRes = await fetch(thumbnailUrl);
+            if (!thumbRes.ok) {
+              console.warn(`[YouTube Poster] Failed to fetch thumbnail image: ${thumbRes.status}`);
+            } else {
+              const thumbBuffer = await thumbRes.arrayBuffer();
+              const contentType = thumbRes.headers.get('content-type') || 'image/jpeg';
+              
+              console.log(`Uploading custom thumbnail for video ${videoId} (${thumbBuffer.byteLength} bytes)...`);
+              const thumbUploadRes = await fetch(
+                `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${videoId}`,
+                {
+                  method: 'POST',
+                  headers: {
+                    Authorization: `Bearer ${accessToken}`,
+                    'Content-Type': contentType,
+                  },
+                  body: thumbBuffer,
+                }
+              );
+
+              if (thumbUploadRes.ok) {
+                console.log('✓ Custom thumbnail uploaded successfully!');
+              } else {
+                const errText = await thumbUploadRes.text();
+                console.warn(`[YouTube Poster] Custom thumbnail upload failed: ${errText}`);
+              }
+            }
+          } catch (thumbErr) {
+            console.warn('[YouTube Poster] Failed to set custom thumbnail:', thumbErr.message);
+          }
+        }
+
+        return { success: true, postId: videoId };
       }
 
       // Error
