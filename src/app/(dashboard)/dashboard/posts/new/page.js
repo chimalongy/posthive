@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import PlatformSelector from '@/components/PlatformSelector';
 import { Loader2, Image, Video, ArrowLeft, Send } from 'lucide-react';

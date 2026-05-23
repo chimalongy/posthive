@@ -1,9 +1,9 @@
-import Navbar from '@/components/Navbar';
+import MainNavbar from '@/components/MainNavbar';
 
 export default function MainLayout({ children }) {
   return (
     <div className="min-h-full flex flex-col">
-      <Navbar />
+      <MainNavbar />
       <main className="flex-1">
         {children}
       </main>

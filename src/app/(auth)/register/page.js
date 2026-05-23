@@ -5,6 +5,42 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Hexagon, Loader2, CheckCircle } from 'lucide-react';
 
+function PasswordInput({ id, value, onChange, placeholder, required = true }) {
+  const [show, setShow] = useState(false);
+  return (
+    <div className="relative">
+      <input
+        id={id}
+        type={show ? 'text' : 'password'}
+        value={value}
+        onChange={onChange}
+        required={required}
+        placeholder={placeholder}
+        className="w-full border border-zinc-300 dark:border-zinc-700 rounded-xl px-3 py-2 pr-10 text-sm bg-white dark:bg-zinc-950 focus:ring-2 focus:ring-indigo-500 outline-none"
+      />
+      <button
+        type="button"
+        onClick={() => setShow((s) => !s)}
+        className="absolute inset-y-0 right-0 flex items-center px-3 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors"
+        aria-label={show ? 'Hide password' : 'Show password'}
+        tabIndex={-1}
+      >
+        {show ? (
+          <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
+            <line x1="1" y1="1" x2="23" y2="23" />
+          </svg>
+        ) : (
+          <svg xmlns="http://www.w3.org/2000/svg" className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+            <circle cx="12" cy="12" r="3" />
+          </svg>
+        )}
+      </button>
+    </div>
+  );
+}
+
 export default function RegisterPage() {
   const router = useRouter();
   const [fullName, setFullName] = useState('');
@@ -91,9 +127,9 @@ export default function RegisterPage() {
       <div className="min-h-full flex items-center justify-center px-4 py-12">
         <div className="w-full max-w-md">
           <div className="flex flex-col items-center mb-8">
-            <div className="w-12 h-12 rounded-xl bg-indigo-600 text-white flex items-center justify-center mb-4">
+            <Link href="/" className="w-12 h-12 rounded-xl bg-indigo-600 text-white flex items-center justify-center mb-4 hover:bg-indigo-700 transition-colors">
               <Hexagon className="w-7 h-7" />
-            </div>
+            </Link>
             <h1 className="text-2xl font-bold">Verify Your Email</h1>
             <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 text-center">
               We sent a 6-digit verification code to <span className="font-medium text-zinc-800 dark:text-zinc-200">{email}</span>
@@ -164,9 +200,9 @@ export default function RegisterPage() {
     <div className="min-h-full flex items-center justify-center px-4 py-12">
       <div className="w-full max-w-md">
         <div className="flex flex-col items-center mb-8">
-          <div className="w-12 h-12 rounded-xl bg-indigo-600 text-white flex items-center justify-center mb-4">
+          <Link href="/" className="w-12 h-12 rounded-xl bg-indigo-600 text-white flex items-center justify-center mb-4 hover:bg-indigo-700 transition-colors">
             <Hexagon className="w-7 h-7" />
-          </div>
+          </Link>
           <h1 className="text-2xl font-bold">Create your account</h1>
           <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">Start managing your social media in one place</p>
         </div>
@@ -199,24 +235,20 @@ export default function RegisterPage() {
 
             <div>
               <label className="text-sm font-medium mb-1 block">Password</label>
-              <input
-                type="password"
+              <PasswordInput
+                id="register-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                required
-                className="w-full border border-zinc-300 dark:border-zinc-700 rounded-xl px-3 py-2 text-sm bg-white dark:bg-zinc-950 focus:ring-2 focus:ring-indigo-500 outline-none"
                 placeholder="••••••••"
               />
             </div>
 
             <div>
               <label className="text-sm font-medium mb-1 block">Confirm Password</label>
-              <input
-                type="password"
+              <PasswordInput
+                id="register-confirm-password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
-                required
-                className="w-full border border-zinc-300 dark:border-zinc-700 rounded-xl px-3 py-2 text-sm bg-white dark:bg-zinc-950 focus:ring-2 focus:ring-indigo-500 outline-none"
                 placeholder="••••••••"
               />
             </div>
