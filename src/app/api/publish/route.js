@@ -6,46 +6,17 @@ import { postToTikTok } from '@/lib/platformPosters/tiktok';
 import { postToBluesky } from '@/lib/platformPosters/bluesky';
 import { postToMastodon } from '@/lib/platformPosters/mastodon';
 import { query } from '@/lib/db';
-import crypto from 'crypto';
+import { authenticateApiKey, apiJsonResponse } from '@/lib/apiKeyAuth';
 
 export async function POST(req) {
   try {
-    // 1. Authenticate via Bearer Token or x-api-key header
-    const authHeader = req.headers.get('authorization') || '';
-    let apiKey = '';
-    
-    if (authHeader.startsWith('Bearer ')) {
-      apiKey = authHeader.substring(7).trim();
-    } else {
-      apiKey = req.headers.get('x-api-key') || '';
+    const auth = await authenticateApiKey(req);
+
+    if (auth.error) {
+      return apiJsonResponse({ error: auth.error }, auth.status);
     }
 
-    if (!apiKey) {
-      return new Response(JSON.stringify({ error: 'Unauthorized: Missing API Key' }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-
-    const keyHash = crypto.createHash('sha256').update(apiKey).digest('hex');
-    
-    const keyRes = await query(
-      'SELECT user_id, id FROM api_keys WHERE key_hash = $1',
-      [keyHash]
-    );
-
-    if (keyRes.rows.length === 0) {
-      return new Response(JSON.stringify({ error: 'Unauthorized: Invalid API Key' }), {
-        status: 401,
-        headers: { 'Content-Type': 'application/json' },
-      });
-    }
-
-    const dbKey = keyRes.rows[0];
-    const userId = dbKey.user_id;
-
-    // Update last used timestamp
-    await query('UPDATE api_keys SET last_used = NOW() WHERE id = $1', [dbKey.id]);
+    const userId = auth.userId;
 
     // 2. Parse request JSON body
     const body = await req.json();

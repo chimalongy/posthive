@@ -33,6 +33,10 @@ export default function ApisPage() {
 
   const [playgroundResponse, setPlaygroundResponse] = useState(null);
   const [sendingPlayground, setSendingPlayground] = useState(false);
+  const [connectionTestKey, setConnectionTestKey] = useState('');
+  const [showConnectionTestKey, setShowConnectionTestKey] = useState(false);
+  const [connectionTestResponse, setConnectionTestResponse] = useState(null);
+  const [testingConnection, setTestingConnection] = useState(false);
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -68,6 +72,7 @@ export default function ApisPage() {
       const data = await res.json();
       if (res.ok) {
         setCreatedKeyData(data);
+        if (data.rawKey) setConnectionTestKey(data.rawKey);
         setShowCreatedModal(true);
         setKeyName('');
         fetchKeys();
@@ -110,6 +115,27 @@ export default function ApisPage() {
     navigator.clipboard.writeText(createdKeyData.rawKey);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
+  };
+
+  const testApiConnection = async () => {
+    setTestingConnection(true);
+    setConnectionTestResponse(null);
+    try {
+      const res = await fetch('/api/test-connection', {
+        headers: { Authorization: `Bearer ${connectionTestKey.trim()}` },
+      });
+      const data = await res.json();
+      setConnectionTestResponse({ status: res.status, statusText: res.statusText, data });
+      if (res.ok) fetchKeys();
+    } catch (err) {
+      setConnectionTestResponse({
+        status: 500,
+        statusText: 'Internal Error',
+        data: { connected: false, error: err.message },
+      });
+    } finally {
+      setTestingConnection(false);
+    }
   };
 
   const testApiPublish = async () => {
@@ -311,6 +337,65 @@ print(response.json())`
 
         {/* Right Column: API Documentation & Interactive playground */}
         <div className="lg:col-span-2 space-y-6">
+          <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-6 shadow-sm">
+            <h2 className="text-base font-bold flex items-center gap-2 mb-2">
+              <HelpCircle className="w-5 h-5 text-indigo-600" />
+              Test Connection
+            </h2>
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-3">
+              Verify your API key before publishing. No post is created.
+            </p>
+            <div className="flex items-center gap-2 flex-wrap mb-3">
+              <span className="text-[11px] font-bold text-white bg-blue-600 px-2 py-0.5 rounded uppercase">GET</span>
+              <code className="text-xs font-bold bg-zinc-100 dark:bg-zinc-800 px-2.5 py-0.5 rounded-md">/api/test-connection</code>
+            </div>
+            <pre className="text-[11px] bg-zinc-950 text-zinc-300 p-3 rounded-xl overflow-x-auto font-mono mb-4">{`curl "${hostUrl}/api/test-connection" \\
+  -H "Authorization: Bearer ph_live_your_key"`}</pre>
+
+            <div className="space-y-3">
+              <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wide">
+                API key
+              </label>
+              <div className="relative">
+                <input
+                  type={showConnectionTestKey ? 'text' : 'password'}
+                  placeholder="ph_live_..."
+                  value={connectionTestKey}
+                  onChange={(e) => {
+                    setConnectionTestKey(e.target.value);
+                    setConnectionTestResponse(null);
+                  }}
+                  className="w-full text-sm px-4 py-2.5 pr-10 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 focus:border-indigo-600 transition-colors font-mono"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConnectionTestKey((s) => !s)}
+                  className="absolute inset-y-0 right-0 flex items-center px-3 text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200 transition-colors"
+                  aria-label={showConnectionTestKey ? 'Hide API key' : 'Show API key'}
+                >
+                  {showConnectionTestKey ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={testApiConnection}
+                disabled={testingConnection || !connectionTestKey.trim()}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold transition-colors disabled:opacity-50"
+              >
+                {testingConnection ? 'Testing...' : 'Test connection'}
+              </button>
+            </div>
+            {connectionTestResponse && (
+              <pre className={`mt-4 text-[11px] p-3 rounded-xl overflow-x-auto font-mono ${
+                connectionTestResponse.data?.connected
+                  ? 'bg-green-50 dark:bg-green-950/20 text-green-800 dark:text-green-300'
+                  : 'bg-red-50 dark:bg-red-950/20 text-red-800 dark:text-red-300'
+              }`}>
+                {JSON.stringify(connectionTestResponse, null, 2)}
+              </pre>
+            )}
+          </div>
+
           <div className="rounded-2xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 overflow-hidden shadow-sm">
             <div className="p-6 border-b border-zinc-200 dark:border-zinc-800 flex items-center justify-between flex-wrap gap-4 bg-zinc-50/50 dark:bg-zinc-950/10">
               <div>
