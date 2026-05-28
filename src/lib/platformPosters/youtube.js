@@ -140,7 +140,7 @@ export async function postToYouTube(credentials, mediaUrl, titleOrCaption, descr
               
               console.log(`Uploading custom thumbnail for video ${videoId} (${thumbBuffer.byteLength} bytes)...`);
               const thumbUploadRes = await fetch(
-                `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${videoId}`,
+                `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${videoId}&uploadType=media`,
                 {
                   method: 'POST',
                   headers: {
