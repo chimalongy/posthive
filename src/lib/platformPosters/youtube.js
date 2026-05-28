@@ -1,6 +1,35 @@
 // PostHive — Complete YouTube poster (Resumable Chunked Upload)
 // Following Google's best practices for the YouTube Data API v3.
 
+import tinify from 'tinify';
+
+/**
+ * Compresses an image buffer using TinyPNG if it exceeds 2MB.
+ * @param {ArrayBuffer} buffer - The raw image buffer
+ * @param {string} contentType - The image MIME type
+ * @returns {Promise<{ buffer: ArrayBuffer, contentType: string }>}
+ */
+async function compressIfNeeded(buffer, contentType) {
+  const TWO_MB = 2 * 1024 * 1024;
+
+  if (buffer.byteLength <= TWO_MB) {
+    console.log(`Thumbnail is ${(buffer.byteLength / 1024).toFixed(1)}KB — no compression needed.`);
+    return { buffer, contentType };
+  }
+
+  console.log(`Thumbnail is ${(buffer.byteLength / 1024 / 1024).toFixed(2)}MB — compressing with TinyPNG...`);
+
+  tinify.key = process.env.TINIFY_API_KEY;
+
+  const inputBuffer = Buffer.from(buffer);
+  const compressed = await tinify.fromBuffer(inputBuffer).toBuffer();
+
+  console.log(`✓ Compressed thumbnail: ${(buffer.byteLength / 1024 / 1024).toFixed(2)}MB → ${(compressed.byteLength / 1024).toFixed(1)}KB`);
+
+  // TinyPNG always returns the same format, so contentType stays the same
+  return { buffer: compressed.buffer.slice(compressed.byteOffset, compressed.byteOffset + compressed.byteLength), contentType };
+}
+
 /**
  * Main export for PostHive
  */
@@ -33,9 +62,9 @@ export async function postToYouTube(credentials, mediaUrl, titleOrCaption, descr
 
     const tokenData = await tokenRes.json();
     if (!tokenRes.ok || tokenData.error) {
-      return { 
-        success: false, 
-        error: `YouTube Auth Error: ${tokenData.error_description || tokenData.error}` 
+      return {
+        success: false,
+        error: `YouTube Auth Error: ${tokenData.error_description || tokenData.error}`,
       };
     }
 
@@ -61,9 +90,9 @@ export async function postToYouTube(credentials, mediaUrl, titleOrCaption, descr
         description: snippetDescription,
         categoryId: '22', // Default: People & Blogs
       },
-      status: { 
+      status: {
         privacyStatus: 'public',
-        selfDeclaredMadeForKids: false
+        selfDeclaredMadeForKids: false,
       },
     };
 
@@ -106,7 +135,7 @@ export async function postToYouTube(credentials, mediaUrl, titleOrCaption, descr
       const chunk = videoBuffer.slice(start, end);
 
       console.log(`Uploading YouTube chunk ${i + 1}/${totalChunks} (${chunk.byteLength} bytes)...`);
-      
+
       const uploadRes = await fetch(uploadUrl, {
         method: 'PUT',
         headers: {
@@ -132,13 +161,17 @@ export async function postToYouTube(credentials, mediaUrl, titleOrCaption, descr
           try {
             console.log(`Fetching custom thumbnail from: ${thumbnailUrl}`);
             const thumbRes = await fetch(thumbnailUrl);
+
             if (!thumbRes.ok) {
               console.warn(`[YouTube Poster] Failed to fetch thumbnail image: ${thumbRes.status}`);
             } else {
-              const thumbBuffer = await thumbRes.arrayBuffer();
-              const contentType = thumbRes.headers.get('content-type') || 'image/jpeg';
-              
-              console.log(`Uploading custom thumbnail for video ${videoId} (${thumbBuffer.byteLength} bytes)...`);
+              const rawThumbBuffer = await thumbRes.arrayBuffer();
+              const rawContentType = thumbRes.headers.get('content-type') || 'image/jpeg';
+
+              // Compress thumbnail if it exceeds 2MB
+              const { buffer: thumbBuffer, contentType } = await compressIfNeeded(rawThumbBuffer, rawContentType);
+
+              console.log(`Uploading thumbnail for video ${videoId} (${(thumbBuffer.byteLength / 1024).toFixed(1)}KB)...`);
               const thumbUploadRes = await fetch(
                 `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${videoId}&uploadType=media`,
                 {
@@ -168,9 +201,9 @@ export async function postToYouTube(credentials, mediaUrl, titleOrCaption, descr
 
       // Error
       const errorData = await uploadRes.json();
-      return { 
-        success: false, 
-        error: errorData.error?.message || `Upload failed at chunk ${i + 1}` 
+      return {
+        success: false,
+        error: errorData.error?.message || `Upload failed at chunk ${i + 1}`,
       };
     }
 
