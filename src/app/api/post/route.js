@@ -63,7 +63,7 @@ export async function POST(req) {
     }
 
     const body = await req.json();
-    const { platforms: selectedPlatformNames, caption, media_id } = body;
+    const { platforms: selectedPlatformNames, caption, media_id, scheduled_at } = body;
 
     if (!selectedPlatformNames || !Array.isArray(selectedPlatformNames) || selectedPlatformNames.length === 0) {
       return new Response(JSON.stringify({ error: 'No platforms selected' }), {
@@ -71,6 +71,66 @@ export async function POST(req) {
         headers: { 'Content-Type': 'application/json' },
       });
     }
+
+    // ── Scheduling path ────────────────────────────────────────────────────────
+    if (scheduled_at) {
+      const scheduleDate = new Date(scheduled_at);
+      const now = new Date();
+
+      if (isNaN(scheduleDate.getTime())) {
+        return new Response(JSON.stringify({ error: 'Invalid scheduled_at date' }), {
+          status: 400,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
+      // Require at least 2 minutes in the future
+      const minFuture = new Date(now.getTime() + 2 * 60 * 1000);
+      if (scheduleDate < minFuture) {
+        return new Response(
+          JSON.stringify({ error: 'Scheduled time must be at least 2 minutes in the future.' }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      // 1. Insert the post with status = 'scheduled'
+      const postRes = await query(
+        `INSERT INTO posts (user_id, media_id, caption, platforms, status, scheduled_at, results)
+         VALUES ($1, $2, $3, $4, 'scheduled', $5, '{}'::jsonb)
+         RETURNING id`,
+        [user.id, media_id || null, caption || '', selectedPlatformNames, scheduleDate]
+      );
+      const postId = postRes.rows[0].id;
+
+      // 2. Enqueue to QStash with notBefore = Unix seconds of scheduleDate
+      const { qstashClient } = await import('@/lib/qstash');
+      const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
+      const callbackUrl = `${appUrl}/api/post-scheduled`;
+
+      const qstashRes = await qstashClient.publishJSON({
+        url: callbackUrl,
+        body: { postId, userId: user.id },
+        notBefore: Math.floor(scheduleDate.getTime() / 1000),
+      });
+
+      // 3. Save the QStash message ID so we can cancel it later
+      await query(
+        'UPDATE posts SET qstash_message_id = $1 WHERE id = $2',
+        [qstashRes.messageId, postId]
+      );
+
+      return new Response(
+        JSON.stringify({
+          scheduled: true,
+          postId,
+          scheduledAt: scheduleDate.toISOString(),
+          messageId: qstashRes.messageId,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // ── Immediate posting path (unchanged) ────────────────────────────────────
 
     // 1. Fetch Media details
     let mediaUrl = null;
@@ -107,7 +167,7 @@ export async function POST(req) {
 
     // 3. Process each selected platform
     for (const platformName of selectedPlatformNames) {
-      const platformRecord = connectedPlatforms.find(p => p.platform === platformName);
+      const platformRecord = connectedPlatforms.find((p) => p.platform === platformName);
 
       if (!platformRecord) {
         results.push({ platform: platformName, success: false, error: 'Platform not connected or inactive.' });
@@ -162,12 +222,12 @@ export async function POST(req) {
     }
 
     // 4. Save the post record to the database
-    const allSucceeded = results.every(r => r.success);
-    const allFailed = results.every(r => !r.success);
+    const allSucceeded = results.every((r) => r.success);
+    const allFailed = results.every((r) => !r.success);
     const postStatus = allSucceeded ? 'posted' : allFailed ? 'failed' : 'partial';
 
     const resultsMap = {};
-    results.forEach(r => { resultsMap[r.platform] = r; });
+    results.forEach((r) => { resultsMap[r.platform] = r; });
 
     await query(
       `INSERT INTO posts (user_id, media_id, caption, platforms, status, results)
@@ -178,7 +238,7 @@ export async function POST(req) {
         caption || '',
         selectedPlatformNames,
         postStatus,
-        JSON.stringify(resultsMap)
+        JSON.stringify(resultsMap),
       ]
     );
 

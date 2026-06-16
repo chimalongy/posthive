@@ -8,40 +8,83 @@ import { postToMastodon } from '@/lib/platformPosters/mastodon';
 import { query } from '@/lib/db';
 import { authenticateApiKey, apiJsonResponse } from '@/lib/apiKeyAuth';
 
+const supportedPlatforms = ['facebook', 'instagram', 'twitter', 'youtube', 'tiktok', 'bluesky', 'mastodon'];
+
+/**
+ * Resolve media type from a URL (HEAD request with extension fallback).
+ */
+async function resolveMediaType(mediaUrl) {
+  let isVideo = false;
+  let mediaType = 'image/jpeg';
+  let fileName = 'api_upload';
+
+  try {
+    const urlObj = new URL(mediaUrl);
+    const pathParts = urlObj.pathname.split('/');
+    const lastPart = pathParts[pathParts.length - 1];
+    if (lastPart && lastPart.includes('.')) fileName = lastPart;
+  } catch {
+    // ignore malformed URL
+  }
+
+  try {
+    const headRes = await fetch(mediaUrl, { method: 'HEAD' });
+    let contentType = headRes.headers.get('content-type');
+    if (!contentType) {
+      const getRes = await fetch(mediaUrl);
+      contentType = getRes.headers.get('content-type');
+    }
+    if (contentType) {
+      mediaType = contentType;
+      isVideo = contentType.startsWith('video/');
+    }
+  } catch (err) {
+    console.warn('[Publish API] HEAD check failed, using URL extension fallbacks:', err.message);
+    const lowerUrl = mediaUrl.toLowerCase();
+    if (lowerUrl.includes('.mp4') || lowerUrl.includes('.mov') || lowerUrl.includes('.avi') || lowerUrl.includes('.webm')) {
+      isVideo = true;
+      mediaType = 'video/mp4';
+    } else if (lowerUrl.includes('.png')) {
+      mediaType = 'image/png';
+    } else if (lowerUrl.includes('.gif')) {
+      mediaType = 'image/gif';
+    } else if (lowerUrl.includes('.webp')) {
+      mediaType = 'image/webp';
+    }
+  }
+
+  return { isVideo, mediaType, fileName };
+}
+
 export async function POST(req) {
   try {
+    // 1. Authenticate via API key
     const auth = await authenticateApiKey(req);
-
     if (auth.error) {
       return apiJsonResponse({ error: auth.error }, auth.status);
     }
-
     const userId = auth.userId;
 
-    // 2. Parse request JSON body
+    // 2. Parse body
     const body = await req.json();
-    const { platform } = body;
+    const { platform, scheduled_at } = body;
 
     if (!platform || typeof platform !== 'string') {
-      return new Response(JSON.stringify({ error: 'Missing or invalid "platform" string parameter' }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      return apiJsonResponse({ error: 'Missing or invalid "platform" string parameter' }, 400);
     }
 
     const targetPlatform = platform.toLowerCase();
-    const supportedPlatforms = ['facebook', 'instagram', 'twitter', 'youtube', 'tiktok', 'bluesky', 'mastodon'];
     if (!supportedPlatforms.includes(targetPlatform)) {
-      return new Response(JSON.stringify({ error: `Unsupported platform: "${platform}". Must be one of: ${supportedPlatforms.join(', ')}` }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
-      });
+      return apiJsonResponse(
+        { error: `Unsupported platform: "${platform}". Must be one of: ${supportedPlatforms.join(', ')}` },
+        400
+      );
     }
 
     const mediaUrl = body.mediaUrl || body.media_url;
     const caption = body.caption;
 
-    // YouTube specific parameters
+    // YouTube-specific params
     let youtubeTitle = '';
     let youtubeDescription = '';
     let youtubeThumbnailUrl = '';
@@ -52,77 +95,118 @@ export async function POST(req) {
       youtubeThumbnailUrl = body.thumbnail_url || body.thumbnailUrl;
 
       if (!youtubeTitle || !mediaUrl || !youtubeThumbnailUrl || !youtubeDescription) {
-        return new Response(JSON.stringify({
-          error: 'For YouTube posting, you must provide: post_title, media_url, thumbnail_url, and description'
-        }), {
-          status: 400,
-          headers: { 'Content-Type': 'application/json' },
-        });
+        return apiJsonResponse(
+          { error: 'For YouTube posting, you must provide: post_title, media_url, thumbnail_url, and description' },
+          400
+        );
       }
     }
 
-    // 3. Resolve file type and category if mediaUrl is provided
+    // 3. Resolve media type
     let isVideo = false;
     let mediaType = 'image/jpeg';
     let fileName = 'api_upload';
 
     if (mediaUrl) {
-      try {
-        const urlObj = new URL(mediaUrl);
-        const pathParts = urlObj.pathname.split('/');
-        const lastPart = pathParts[pathParts.length - 1];
-        if (lastPart && lastPart.includes('.')) {
-          fileName = lastPart;
-        }
-      } catch (e) {
-        // ignore
-      }
-
-      try {
-        const headRes = await fetch(mediaUrl, { method: 'HEAD' });
-        let contentType = headRes.headers.get('content-type');
-        if (!contentType) {
-          const getRes = await fetch(mediaUrl);
-          contentType = getRes.headers.get('content-type');
-        }
-        if (contentType) {
-          mediaType = contentType;
-          isVideo = contentType.startsWith('video/');
-        }
-      } catch (err) {
-        console.warn('[Publish API] HEAD check failed, using URL extension fallbacks:', err.message);
-        const lowerUrl = mediaUrl.toLowerCase();
-        if (lowerUrl.includes('.mp4') || lowerUrl.includes('.mov') || lowerUrl.includes('.avi') || lowerUrl.includes('.webm')) {
-          isVideo = true;
-          mediaType = 'video/mp4';
-        } else if (lowerUrl.includes('.png')) {
-          mediaType = 'image/png';
-        } else if (lowerUrl.includes('.gif')) {
-          mediaType = 'image/gif';
-        } else if (lowerUrl.includes('.webp')) {
-          mediaType = 'image/webp';
-        }
-      }
+      ({ isVideo, mediaType, fileName } = await resolveMediaType(mediaUrl));
     }
 
-    // 4. Check if user's connected platform is connected and active
+    // 4. Verify the platform is connected
     const platformRes = await query(
       'SELECT * FROM connected_platforms WHERE user_id = $1 AND platform = $2 AND is_active = TRUE',
       [userId, targetPlatform]
     );
 
     if (platformRes.rows.length === 0) {
-      return new Response(JSON.stringify({ error: `Platform "${targetPlatform}" is not connected or is inactive for this user.` }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json' },
+      return apiJsonResponse(
+        { error: `Platform "${targetPlatform}" is not connected or is inactive for this account.` },
+        400
+      );
+    }
+
+    // ── Scheduling path ────────────────────────────────────────────────────────
+    if (scheduled_at) {
+      const scheduleDate = new Date(scheduled_at);
+      if (isNaN(scheduleDate.getTime())) {
+        return apiJsonResponse({ error: 'Invalid scheduled_at value. Use an ISO 8601 date string.' }, 400);
+      }
+
+      const minFuture = new Date(Date.now() + 2 * 60 * 1000);
+      if (scheduleDate < minFuture) {
+        return apiJsonResponse(
+          { error: 'scheduled_at must be at least 2 minutes in the future.' },
+          400
+        );
+      }
+
+      // Save media reference to DB first
+      let mediaId = null;
+      if (mediaUrl) {
+        const mediaDbRes = await query(
+          `INSERT INTO media_uploads (user_id, file_name, file_type, bucket_path, public_url)
+           VALUES ($1, $2, $3, $4, $5)
+           RETURNING id`,
+          [userId, fileName, mediaType, 'external_api', mediaUrl]
+        );
+        mediaId = mediaDbRes.rows[0].id;
+      }
+
+      // Store scheduling metadata in results so the webhook can reconstruct the call
+      // (important for YouTube which needs title/description/thumbnail)
+      const scheduledMeta = {
+        _scheduled_meta: {
+          mediaUrl,
+          isVideo,
+          mediaType,
+          ...(targetPlatform === 'youtube' && {
+            youtubeTitle,
+            youtubeDescription,
+            youtubeThumbnailUrl,
+          }),
+        },
+      };
+
+      // Insert post record as 'scheduled'
+      const postCaption = targetPlatform === 'youtube' ? youtubeTitle : (caption || '');
+      const postRes = await query(
+        `INSERT INTO posts (user_id, media_id, caption, platforms, status, scheduled_at, results)
+         VALUES ($1, $2, $3, $4, 'scheduled', $5, $6::jsonb)
+         RETURNING id`,
+        [userId, mediaId, postCaption, [targetPlatform], scheduleDate, JSON.stringify(scheduledMeta)]
+      );
+      const postId = postRes.rows[0].id;
+
+      // Enqueue to QStash
+      const { qstashClient } = await import('@/lib/qstash');
+      const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
+
+      const qstashRes = await qstashClient.publishJSON({
+        url: `${appUrl}/api/post-scheduled`,
+        body: { postId, userId },
+        notBefore: Math.floor(scheduleDate.getTime() / 1000),
+      });
+
+      // Save the QStash message ID for future cancellation
+      await query(
+        'UPDATE posts SET qstash_message_id = $1 WHERE id = $2',
+        [qstashRes.messageId, postId]
+      );
+
+      return apiJsonResponse({
+        scheduled: true,
+        postId,
+        platform: targetPlatform,
+        scheduledAt: scheduleDate.toISOString(),
+        messageId: qstashRes.messageId,
       });
     }
+
+    // ── Immediate posting path (unchanged) ────────────────────────────────────
 
     const platformRecord = platformRes.rows[0];
     const creds = platformRecord.credentials;
     let result;
 
-    // 5. Post to the social media platform
     switch (targetPlatform) {
       case 'facebook':
         result = await postToFacebook(creds, mediaUrl, caption, isVideo, mediaType);
@@ -146,13 +230,10 @@ export async function POST(req) {
         result = await postToMastodon(creds, mediaUrl, caption, isVideo, mediaType);
         break;
       default:
-        return new Response(JSON.stringify({ error: `Unsupported platform: ${targetPlatform}` }), {
-          status: 400,
-          headers: { 'Content-Type': 'application/json' },
-        });
+        return apiJsonResponse({ error: `Unsupported platform: ${targetPlatform}` }, 400);
     }
 
-    // 6. Update OAuth credentials/tokens in database if they were refreshed
+    // Persist refreshed OAuth tokens
     if (result.updatedTokens) {
       const updated = { ...creds, ...result.updatedTokens };
       await query(
@@ -161,7 +242,7 @@ export async function POST(req) {
       );
     }
 
-    // 7. Save programmatic media upload reference to DB if URL provided
+    // Save media reference
     let mediaId = null;
     if (mediaUrl) {
       const mediaDbRes = await query(
@@ -173,7 +254,7 @@ export async function POST(req) {
       mediaId = mediaDbRes.rows[0].id;
     }
 
-    // 8. Log the programmatic post to database for dashboard tracking
+    // Log the post
     const postStatus = result.success ? 'posted' : 'failed';
     const resultsMap = { [targetPlatform]: result };
 
@@ -186,26 +267,19 @@ export async function POST(req) {
         targetPlatform === 'youtube' ? youtubeTitle : (caption || ''),
         [targetPlatform],
         postStatus,
-        JSON.stringify(resultsMap)
+        JSON.stringify(resultsMap),
       ]
     );
 
-    // 9. Return result response
-    return new Response(JSON.stringify({
+    return apiJsonResponse({
       success: result.success,
       postId: result.postId || null,
       error: result.error || null,
-      platform: targetPlatform
-    }), {
-      status: result.success ? 200 : 500,
-      headers: { 'Content-Type': 'application/json' },
-    });
+      platform: targetPlatform,
+    }, result.success ? 200 : 500);
 
   } catch (err) {
-    console.error('Publish API General Error:', err);
-    return new Response(JSON.stringify({ error: err.message || 'Internal Server Error' }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    console.error('Publish API Error:', err);
+    return apiJsonResponse({ error: err.message || 'Internal Server Error' }, 500);
   }
 }

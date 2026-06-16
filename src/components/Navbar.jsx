@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { LayoutDashboard, Layers, Upload, FileText, Code2, LogOut, Hexagon, Menu, X } from 'lucide-react';
+import { LayoutDashboard, Layers, Upload, FileText, Code2, LogOut, Hexagon, Menu, X, CalendarDays } from 'lucide-react';
 
 export default function Navbar() {
   const router = useRouter();
@@ -51,6 +51,7 @@ export default function Navbar() {
     { href: '/dashboard/platforms', label: 'Platforms', icon: Layers },
     { href: '/dashboard/upload', label: 'Upload', icon: Upload },
     { href: '/dashboard/posts', label: 'Posts', icon: FileText },
+    { href: '/dashboard/schedule', label: 'Schedule', icon: CalendarDays },
     { href: '/dashboard/apis', label: 'APIs', icon: Code2 },
   ];
 

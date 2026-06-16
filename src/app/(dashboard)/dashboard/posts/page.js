@@ -51,7 +51,7 @@ export default function PostsPage() {
           <Loader2 className="w-8 h-8 animate-spin text-indigo-600" />
         </div>
       ) : posts.length > 0 ? (
-        <PostHistory posts={posts} mediaMap={mediaMap} />
+        <PostHistory posts={posts} mediaMap={mediaMap} onCancelSuccess={fetchPosts} />
       ) : (
         <div className="rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 p-8 text-center">
           <p className="text-sm text-zinc-500">No posts yet. Create your first post to see it here.</p>
