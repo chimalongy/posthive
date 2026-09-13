@@ -87,16 +87,16 @@ export async function POST(req) {
     // YouTube-specific params
     let youtubeTitle = '';
     let youtubeDescription = '';
-    let youtubeThumbnailUrl = '';
+    let youtubeThumbnailUrl = null;
 
     if (targetPlatform === 'youtube') {
       youtubeTitle = body.post_title || body.postTitle;
       youtubeDescription = body.description;
-      youtubeThumbnailUrl = body.thumbnail_url || body.thumbnailUrl;
+      youtubeThumbnailUrl = body.thumbnail_url || body.thumbnailUrl || null;
 
-      if (!youtubeTitle || !mediaUrl || !youtubeThumbnailUrl || !youtubeDescription) {
+      if (!youtubeTitle || !mediaUrl || !youtubeDescription) {
         return apiJsonResponse(
-          { error: 'For YouTube posting, you must provide: post_title, media_url, thumbnail_url, and description' },
+          { error: 'For YouTube posting, you must provide: post_title, media_url, and description. thumbnail_url is optional.' },
           400
         );
       }
