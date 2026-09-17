@@ -12,9 +12,10 @@ import { bufferGraphQL } from '@/lib/buffer';
  * @param {string|null} mediaUrl - Public URL of the media file
  * @param {string} caption - Post caption / text
  * @param {string} [mediaType] - MIME type of the media (e.g. video/mp4, image/jpeg)
+ * @param {object} [options] - Optional settings (tags, scheduledAt)
  * @returns {Promise<{ success: boolean, postId?: string, error?: string }>}
  */
-export async function postToTikTok(credentials, mediaUrl, caption, mediaType) {
+export async function postToTikTok(credentials, mediaUrl, caption, mediaType, options = {}) {
   const { bufferApiKey, channelId } = credentials || {};
 
   if (!bufferApiKey || !channelId) {
@@ -36,12 +37,26 @@ export async function postToTikTok(credentials, mediaUrl, caption, mediaType) {
       mediaType?.startsWith('video/') ||
       /\.(mp4|mov|avi|webm)($|\?)/i.test(mediaUrl);
 
+    let postText = caption || '';
+    const tags = options?.tags;
+    if (tags) {
+      const rawTags = Array.isArray(tags) ? tags : String(tags).split(',');
+      const hashtags = rawTags
+        .map((t) => `#${String(t).trim().replace(/^#/, '')}`)
+        .filter((t) => t.length > 1 && !postText.includes(t))
+        .join(' ');
+      if (hashtags) {
+        postText = `${postText} ${hashtags}`.trim();
+      }
+    }
+
     // Build the createPost GraphQL input
     const input = {
-      text: caption || '',
+      text: postText,
       channelId,
       schedulingType: 'automatic',
-      mode: 'shareNow',
+      mode: options?.scheduledAt ? 'schedule' : 'shareNow',
+      ...(options?.scheduledAt ? { dueAt: new Date(options.scheduledAt).toISOString() } : {}),
     };
 
     if (isVideo) {

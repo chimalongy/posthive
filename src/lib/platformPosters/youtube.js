@@ -62,7 +62,7 @@ export async function postToYouTube(
     resolvedDescription = null;
   }
 
-  const { publishAt = null, privacyStatus = null } = opts;
+  const { publishAt = null, privacyStatus = null, tags = null } = opts;
 
   let finalPrivacy = privacyStatus || 'public';
   let formattedPublishAt = null;
@@ -118,11 +118,19 @@ export async function postToYouTube(
     const snippetTitle = resolvedDescription ? titleOrCaption : (titleOrCaption?.slice(0, 100) || 'PostHive Upload');
     const snippetDescription = resolvedDescription || titleOrCaption || '';
 
+    let resolvedTags = [];
+    if (Array.isArray(tags)) {
+      resolvedTags = tags.map((t) => String(t).trim().replace(/^#/, '')).filter(Boolean);
+    } else if (typeof tags === 'string' && tags.trim()) {
+      resolvedTags = tags.split(',').map((t) => t.trim().replace(/^#/, '')).filter(Boolean);
+    }
+
     const metadata = {
       snippet: {
         title: snippetTitle.slice(0, 100),
         description: snippetDescription,
         categoryId: '22', // Default: People & Blogs
+        ...(resolvedTags.length > 0 && { tags: resolvedTags }),
       },
       status: {
         privacyStatus: finalPrivacy,

@@ -56,6 +56,36 @@ async function resolveMediaType(mediaUrl) {
   return { isVideo, mediaType, fileName };
 }
 
+/**
+ * GET /api/publish - Query active connected platforms for the authenticated API key
+ */
+export async function GET(req) {
+  try {
+    const auth = await authenticateApiKey(req);
+    if (auth.error) {
+      return apiJsonResponse({ error: auth.error }, auth.status);
+    }
+    const userId = auth.userId;
+
+    const res = await query(
+      'SELECT platform, connected_at, is_active FROM connected_platforms WHERE user_id = $1 AND is_active = TRUE',
+      [userId]
+    );
+
+    const activePlatforms = (res.rows || []).map((r) => r.platform.toLowerCase());
+    return apiJsonResponse({
+      success: true,
+      platforms: activePlatforms,
+    });
+  } catch (err) {
+    console.error('Publish API GET Error:', err);
+    return apiJsonResponse({ error: err.message || 'Internal Server Error' }, 500);
+  }
+}
+
+/**
+ * POST /api/publish - Publish or schedule content to one or more platforms
+ */
 export async function POST(req) {
   try {
     // 1. Authenticate via API key
@@ -67,39 +97,43 @@ export async function POST(req) {
 
     // 2. Parse body
     const body = await req.json();
-    const { platform, scheduled_at } = body;
+    const scheduled_at = body.scheduled_at || body.scheduledAt || null;
 
-    if (!platform || typeof platform !== 'string') {
-      return apiJsonResponse({ error: 'Missing or invalid "platform" string parameter' }, 400);
+    // Accept array `platforms` or singular `platform`
+    const rawPlatforms = body.platforms || (body.platform ? [body.platform] : []);
+    const targetPlatforms = (Array.isArray(rawPlatforms) ? rawPlatforms : [rawPlatforms])
+      .map((p) => String(p).toLowerCase().trim())
+      .filter(Boolean);
+
+    if (targetPlatforms.length === 0) {
+      return apiJsonResponse({ error: 'Missing or invalid "platform" or "platforms" parameter' }, 400);
     }
 
-    const targetPlatform = platform.toLowerCase();
-    if (!supportedPlatforms.includes(targetPlatform)) {
-      return apiJsonResponse(
-        { error: `Unsupported platform: "${platform}". Must be one of: ${supportedPlatforms.join(', ')}` },
-        400
-      );
-    }
-
-    const mediaUrl = body.mediaUrl || body.media_url;
-    const caption = body.caption;
-
-    // YouTube-specific params
-    let youtubeTitle = '';
-    let youtubeDescription = '';
-    let youtubeThumbnailUrl = null;
-
-    if (targetPlatform === 'youtube') {
-      youtubeTitle = body.post_title || body.postTitle;
-      youtubeDescription = body.description;
-      youtubeThumbnailUrl = body.thumbnail_url || body.thumbnailUrl || null;
-
-      if (!youtubeTitle || !mediaUrl || !youtubeDescription) {
+    for (const p of targetPlatforms) {
+      if (!supportedPlatforms.includes(p)) {
         return apiJsonResponse(
-          { error: 'For YouTube posting, you must provide: post_title, media_url, and description. thumbnail_url is optional.' },
+          { error: `Unsupported platform: "${p}". Must be one of: ${supportedPlatforms.join(', ')}` },
           400
         );
       }
+    }
+
+    const mediaUrl = body.mediaUrl || body.media_url;
+    const caption = body.caption || '';
+    const tags = body.tags || body.channel_tags || body.channelTags || null;
+    const privacyStatus = body.privacy_status || body.privacyStatus || (body.upload_as_private ? 'private' : null);
+    const uploadAsPrivate = Boolean(body.upload_as_private || body.youtube_upload_private);
+
+    // YouTube-specific params
+    const youtubeTitle = (body.post_title || body.postTitle || body.title || caption).slice(0, 100);
+    const youtubeDescription = body.description || caption;
+    const youtubeThumbnailUrl = body.thumbnail_url || body.thumbnailUrl || null;
+
+    if (targetPlatforms.includes('youtube') && (!youtubeTitle || !mediaUrl || !youtubeDescription)) {
+      return apiJsonResponse(
+        { error: 'For YouTube posting, you must provide: post_title, media_url, and description. thumbnail_url is optional.' },
+        400
+      );
     }
 
     // 3. Resolve media type
@@ -111,17 +145,21 @@ export async function POST(req) {
       ({ isVideo, mediaType, fileName } = await resolveMediaType(mediaUrl));
     }
 
-    // 4. Verify the platform is connected
-    const platformRes = await query(
-      'SELECT * FROM connected_platforms WHERE user_id = $1 AND platform = $2 AND is_active = TRUE',
-      [userId, targetPlatform]
+    // 4. Verify connected platforms for user
+    const platformsRes = await query(
+      'SELECT * FROM connected_platforms WHERE user_id = $1 AND is_active = TRUE',
+      [userId]
     );
+    const userPlatforms = platformsRes.rows || [];
 
-    if (platformRes.rows.length === 0) {
-      return apiJsonResponse(
-        { error: `Platform "${targetPlatform}" is not connected or is inactive for this account.` },
-        400
-      );
+    for (const p of targetPlatforms) {
+      const found = userPlatforms.find((up) => up.platform === p);
+      if (!found) {
+        return apiJsonResponse(
+          { error: `Platform "${p}" is not connected or is inactive for this account.` },
+          400
+        );
+      }
     }
 
     // ── Scheduling path ────────────────────────────────────────────────────────
@@ -139,7 +177,7 @@ export async function POST(req) {
         );
       }
 
-      // Save media reference to DB first
+      // Save media reference to DB
       let mediaId = null;
       if (mediaUrl) {
         const mediaDbRes = await query(
@@ -151,149 +189,170 @@ export async function POST(req) {
         mediaId = mediaDbRes.rows[0].id;
       }
 
-      // Store scheduling metadata in results so the webhook can reconstruct the call
-      // (important for YouTube which needs title/description/thumbnail)
       const scheduledMeta = {
         _scheduled_meta: {
           mediaUrl,
           isVideo,
           mediaType,
-          ...(targetPlatform === 'youtube' && {
-            youtubeTitle,
-            youtubeDescription,
-            youtubeThumbnailUrl,
-          }),
-        },
-      };
-
-      // ── Option: YouTube Native Scheduling for External API ──
-      if (targetPlatform === 'youtube' && (body.youtube_schedule_type === 'youtube_native' || body.youtube_schedule === 'native')) {
-        const platformRecord = platformRes.rows[0];
-        const creds = platformRecord.credentials;
-
-        const ytResult = await postToYouTube(
-          creds,
-          mediaUrl,
+          tags,
+          privacyStatus,
+          uploadAsPrivate,
           youtubeTitle,
           youtubeDescription,
           youtubeThumbnailUrl,
-          { publishAt: scheduleDate, privacyStatus: 'private' }
-        );
+        },
+      };
 
-        if (!ytResult.success) {
-          return apiJsonResponse(
-            { error: `YouTube Native Scheduling failed: ${ytResult.error}` },
-            500
+      const scheduledResults = {};
+
+      for (const targetPlatform of targetPlatforms) {
+        const platformRecord = userPlatforms.find((up) => up.platform === targetPlatform);
+        const creds = platformRecord.credentials;
+
+        // Option: YouTube Native Scheduling
+        const isYtNative =
+          targetPlatform === 'youtube' &&
+          (body.youtube_schedule_type === 'youtube_native' ||
+            body.youtube_schedule === 'native' ||
+            uploadAsPrivate);
+
+        if (isYtNative) {
+          const ytResult = await postToYouTube(
+            creds,
+            mediaUrl,
+            youtubeTitle,
+            youtubeDescription,
+            youtubeThumbnailUrl,
+            {
+              publishAt: uploadAsPrivate && !body.publish_at_time ? null : scheduleDate,
+              privacyStatus: privacyStatus || 'private',
+              tags,
+            }
           );
-        }
 
-        if (ytResult.updatedTokens) {
-          const updated = { ...creds, ...ytResult.updatedTokens };
-          await query(
-            'UPDATE connected_platforms SET credentials = $1 WHERE id = $2',
-            [JSON.stringify(updated), platformRecord.id]
-          );
-        }
+          if (!ytResult.success) {
+            return apiJsonResponse(
+              { error: `YouTube Native Scheduling failed: ${ytResult.error}` },
+              500
+            );
+          }
 
-        const initialResults = {
-          youtube: {
+          if (ytResult.updatedTokens) {
+            const updated = { ...creds, ...ytResult.updatedTokens };
+            await query(
+              'UPDATE connected_platforms SET credentials = $1 WHERE id = $2',
+              [JSON.stringify(updated), platformRecord.id]
+            );
+          }
+
+          scheduledResults.youtube = {
             ...ytResult,
             platform: 'youtube',
             scheduledOnYouTube: true,
-          },
-        };
+            privacyStatus: privacyStatus || 'private',
+          };
+          continue;
+        }
 
+        // Standard QStash scheduled post
+        const postCaption = targetPlatform === 'youtube' ? youtubeTitle : (caption || youtubeTitle);
         const postRes = await query(
           `INSERT INTO posts (user_id, media_id, caption, platforms, status, scheduled_at, results)
            VALUES ($1, $2, $3, $4, 'scheduled', $5, $6::jsonb)
            RETURNING id`,
-          [userId, mediaId, youtubeTitle, ['youtube'], scheduleDate, JSON.stringify(initialResults)]
+          [userId, mediaId, postCaption, [targetPlatform], scheduleDate, JSON.stringify(scheduledMeta)]
         );
+        const postId = postRes.rows[0].id;
 
-        return apiJsonResponse({
-          scheduled: true,
-          youtubeNative: true,
-          postId: postRes.rows[0].id,
-          youtubeVideoId: ytResult.postId,
-          platform: 'youtube',
-          scheduledAt: scheduleDate.toISOString(),
-        });
+        try {
+          const { qstashClient } = await import('@/lib/qstash');
+          const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
+          const qstashRes = await qstashClient.publishJSON({
+            url: `${appUrl}/api/post-scheduled`,
+            body: { postId, userId },
+            notBefore: Math.floor(scheduleDate.getTime() / 1000),
+          });
+
+          await query('UPDATE posts SET qstash_message_id = $1 WHERE id = $2', [qstashRes.messageId, postId]);
+          scheduledResults[targetPlatform] = {
+            scheduled: true,
+            postId,
+            messageId: qstashRes.messageId,
+          };
+        } catch (qstashErr) {
+          console.warn('[Publish API] QStash scheduling warning:', qstashErr.message);
+          scheduledResults[targetPlatform] = { scheduled: true, postId };
+        }
       }
 
-      // Insert post record as 'scheduled'
-      const postCaption = targetPlatform === 'youtube' ? youtubeTitle : (caption || '');
-      const postRes = await query(
-        `INSERT INTO posts (user_id, media_id, caption, platforms, status, scheduled_at, results)
-         VALUES ($1, $2, $3, $4, 'scheduled', $5, $6::jsonb)
-         RETURNING id`,
-        [userId, mediaId, postCaption, [targetPlatform], scheduleDate, JSON.stringify(scheduledMeta)]
-      );
-      const postId = postRes.rows[0].id;
-
-      // Enqueue to QStash
-      const { qstashClient } = await import('@/lib/qstash');
-      const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
-
-      const qstashRes = await qstashClient.publishJSON({
-        url: `${appUrl}/api/post-scheduled`,
-        body: { postId, userId },
-        notBefore: Math.floor(scheduleDate.getTime() / 1000),
-      });
-
-      // Save the QStash message ID for future cancellation
-      await query(
-        'UPDATE posts SET qstash_message_id = $1 WHERE id = $2',
-        [qstashRes.messageId, postId]
-      );
-
+      const single = targetPlatforms.length === 1 ? targetPlatforms[0] : null;
       return apiJsonResponse({
         scheduled: true,
-        postId,
-        platform: targetPlatform,
+        success: true,
+        platform: single,
+        platforms: targetPlatforms,
         scheduledAt: scheduleDate.toISOString(),
-        messageId: qstashRes.messageId,
+        ...(scheduledResults.youtube?.postId ? { youtubeVideoId: scheduledResults.youtube.postId, youtubeUrl: `https://www.youtube.com/watch?v=${scheduledResults.youtube.postId}` } : {}),
+        results: scheduledResults,
       });
     }
 
-    // ── Immediate posting path (unchanged) ────────────────────────────────────
+    // ── Immediate posting path ────────────────────────────────────────────────
+    const immediateResults = {};
 
-    const platformRecord = platformRes.rows[0];
-    const creds = platformRecord.credentials;
-    let result;
+    for (const targetPlatform of targetPlatforms) {
+      const platformRecord = userPlatforms.find((up) => up.platform === targetPlatform);
+      const creds = platformRecord.credentials;
+      let result;
 
-    switch (targetPlatform) {
-      case 'facebook':
-        result = await postToFacebook(creds, mediaUrl, caption, isVideo, mediaType);
-        break;
-      case 'instagram':
-        result = await postToInstagram(creds, mediaUrl, caption, isVideo, mediaType);
-        break;
-      case 'twitter':
-        result = await postToTwitter(creds, mediaUrl, caption, isVideo);
-        break;
-      case 'youtube':
-        result = await postToYouTube(creds, mediaUrl, youtubeTitle, youtubeDescription, youtubeThumbnailUrl);
-        break;
-      case 'tiktok':
-        result = await postToTikTok(creds, mediaUrl, caption, mediaType);
-        break;
-      case 'bluesky':
-        result = await postToBluesky(creds, mediaUrl, caption, isVideo, mediaType);
-        break;
-      case 'mastodon':
-        result = await postToMastodon(creds, mediaUrl, caption, isVideo, mediaType);
-        break;
-      default:
-        return apiJsonResponse({ error: `Unsupported platform: ${targetPlatform}` }, 400);
-    }
+      switch (targetPlatform) {
+        case 'facebook':
+          result = await postToFacebook(creds, mediaUrl, caption, isVideo, mediaType);
+          break;
+        case 'instagram':
+          result = await postToInstagram(creds, mediaUrl, caption, isVideo, mediaType);
+          break;
+        case 'twitter':
+          result = await postToTwitter(creds, mediaUrl, caption, isVideo);
+          break;
+        case 'youtube':
+          result = await postToYouTube(
+            creds,
+            mediaUrl,
+            youtubeTitle,
+            youtubeDescription,
+            youtubeThumbnailUrl,
+            {
+              privacyStatus: uploadAsPrivate ? 'private' : (privacyStatus || 'public'),
+              tags,
+            }
+          );
+          break;
+        case 'tiktok': {
+          let tiktokCaption = caption || youtubeDescription || youtubeTitle || '';
+          result = await postToTikTok(creds, mediaUrl, tiktokCaption, mediaType, { tags });
+          break;
+        }
+        case 'bluesky':
+          result = await postToBluesky(creds, mediaUrl, caption, isVideo, mediaType);
+          break;
+        case 'mastodon':
+          result = await postToMastodon(creds, mediaUrl, caption, isVideo, mediaType);
+          break;
+        default:
+          result = { success: false, error: `Unsupported platform: ${targetPlatform}` };
+      }
 
-    // Persist refreshed OAuth tokens
-    if (result.updatedTokens) {
-      const updated = { ...creds, ...result.updatedTokens };
-      await query(
-        'UPDATE connected_platforms SET credentials = $1 WHERE id = $2',
-        [JSON.stringify(updated), platformRecord.id]
-      );
+      immediateResults[targetPlatform] = result;
+
+      // Persist refreshed OAuth tokens
+      if (result.updatedTokens) {
+        const updated = { ...creds, ...result.updatedTokens };
+        await query(
+          'UPDATE connected_platforms SET credentials = $1 WHERE id = $2',
+          [JSON.stringify(updated), platformRecord.id]
+        );
+      }
     }
 
     // Save media reference
@@ -308,9 +367,9 @@ export async function POST(req) {
       mediaId = mediaDbRes.rows[0].id;
     }
 
-    // Log the post
-    const postStatus = result.success ? 'posted' : 'failed';
-    const resultsMap = { [targetPlatform]: result };
+    const allSuccess = Object.values(immediateResults).every((r) => r.success);
+    const anySuccess = Object.values(immediateResults).some((r) => r.success);
+    const postStatus = allSuccess ? 'posted' : anySuccess ? 'partial' : 'failed';
 
     await query(
       `INSERT INTO posts (user_id, media_id, caption, platforms, status, results)
@@ -318,20 +377,34 @@ export async function POST(req) {
       [
         userId,
         mediaId,
-        targetPlatform === 'youtube' ? youtubeTitle : (caption || ''),
-        [targetPlatform],
+        youtubeTitle || caption || '',
+        targetPlatforms,
         postStatus,
-        JSON.stringify(resultsMap),
+        JSON.stringify(immediateResults),
       ]
     );
 
-    return apiJsonResponse({
-      success: result.success,
-      postId: result.postId || null,
-      error: result.error || null,
-      platform: targetPlatform,
-    }, result.success ? 200 : 500);
+    const singlePlatform = targetPlatforms.length === 1 ? targetPlatforms[0] : null;
+    const primaryResult = singlePlatform ? immediateResults[singlePlatform] : null;
 
+    return apiJsonResponse(
+      {
+        success: anySuccess,
+        platform: singlePlatform,
+        platforms: targetPlatforms,
+        postId: primaryResult?.postId || null,
+        error: allSuccess ? null : Object.values(immediateResults).map((r) => r.error).filter(Boolean).join('; '),
+        results: immediateResults,
+        ...(immediateResults.youtube?.postId
+          ? {
+              youtubeVideoId: immediateResults.youtube.postId,
+              youtubeUrl: `https://www.youtube.com/watch?v=${immediateResults.youtube.postId}`,
+            }
+          : {}),
+        ...(immediateResults.tiktok?.postId ? { tiktokPostId: immediateResults.tiktok.postId } : {}),
+      },
+      anySuccess ? 200 : 500
+    );
   } catch (err) {
     console.error('Publish API Error:', err);
     return apiJsonResponse({ error: err.message || 'Internal Server Error' }, 500);
