@@ -109,6 +109,19 @@ async function handler(req) {
           result = await postToTwitter(creds, mediaUrl, post.caption, isVideo);
           break;
         case 'youtube': {
+          // If video was already uploaded and scheduled on YouTube natively, skip re-uploading
+          if (post.results?.youtube?.scheduledOnYouTube) {
+            results.push({
+              platform: 'youtube',
+              success: true,
+              postId: post.results.youtube.postId,
+              scheduledOnYouTube: true,
+              publishAt: post.results.youtube.publishAt,
+              note: 'Video was uploaded in advance and scheduled natively on YouTube',
+            });
+            continue;
+          }
+
           // Use YouTube-specific params from _scheduled_meta if available
           // (populated by /api/publish scheduling path)
           const ytTitle = scheduledMeta?.youtubeTitle || post.caption;

@@ -33,13 +33,47 @@ async function compressIfNeeded(buffer, contentType) {
 /**
  * Main export for PostHive
  */
-export async function postToYouTube(credentials, mediaUrl, titleOrCaption, description = null, thumbnailUrl = null) {
+export async function postToYouTube(
+  credentials,
+  mediaUrl,
+  titleOrCaption,
+  description = null,
+  thumbnailUrl = null,
+  options = {}
+) {
   const { clientId, clientSecret, refreshToken } = credentials;
 
-  // Handle backward compatibility where the 4th parameter passed from the UI composer is mediaType string (e.g. 'video/mp4')
+  // Flexible argument handling for options
+  let opts = options || {};
   let resolvedDescription = description;
+  let resolvedThumbnail = thumbnailUrl;
+
+  if (typeof description === 'object' && description !== null && !Array.isArray(description)) {
+    opts = description;
+    resolvedDescription = null;
+    resolvedThumbnail = null;
+  } else if (typeof thumbnailUrl === 'object' && thumbnailUrl !== null && !Array.isArray(thumbnailUrl)) {
+    opts = thumbnailUrl;
+    resolvedThumbnail = null;
+  }
+
+  // Handle backward compatibility where the 4th parameter passed from the UI composer is mediaType string (e.g. 'video/mp4')
   if (typeof resolvedDescription === 'string' && (resolvedDescription.includes('/') || resolvedDescription === 'video/mp4')) {
     resolvedDescription = null;
+  }
+
+  const { publishAt = null, privacyStatus = null } = opts;
+
+  let finalPrivacy = privacyStatus || 'public';
+  let formattedPublishAt = null;
+
+  if (publishAt) {
+    const pubDate = new Date(publishAt);
+    if (!isNaN(pubDate.getTime())) {
+      formattedPublishAt = pubDate.toISOString();
+      // YouTube Data API rule: Videos scheduled with publishAt MUST have privacyStatus = 'private'
+      finalPrivacy = 'private';
+    }
   }
 
   if (!clientId || !clientSecret || !refreshToken) {
@@ -80,7 +114,7 @@ export async function postToYouTube(credentials, mediaUrl, titleOrCaption, descr
     const videoSize = videoBuffer.byteLength;
 
     // Step 3: Initiate resumable upload
-    console.log('Initiating YouTube resumable upload...');
+    console.log(`Initiating YouTube resumable upload (privacy: ${finalPrivacy}${formattedPublishAt ? `, scheduled: ${formattedPublishAt}` : ''})...`);
     const snippetTitle = resolvedDescription ? titleOrCaption : (titleOrCaption?.slice(0, 100) || 'PostHive Upload');
     const snippetDescription = resolvedDescription || titleOrCaption || '';
 
@@ -91,8 +125,9 @@ export async function postToYouTube(credentials, mediaUrl, titleOrCaption, descr
         categoryId: '22', // Default: People & Blogs
       },
       status: {
-        privacyStatus: 'public',
+        privacyStatus: finalPrivacy,
         selfDeclaredMadeForKids: false,
+        ...(formattedPublishAt && { publishAt: formattedPublishAt }),
       },
     };
 
@@ -196,7 +231,13 @@ export async function postToYouTube(credentials, mediaUrl, titleOrCaption, descr
           }
         }
 
-        return { success: true, postId: videoId };
+        return {
+          success: true,
+          postId: videoId,
+          scheduledOnYouTube: !!formattedPublishAt,
+          publishAt: formattedPublishAt,
+          privacyStatus: finalPrivacy,
+        };
       }
 
       // Error

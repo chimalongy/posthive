@@ -1,5 +1,6 @@
 import { query } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
+import { findTikTokChannel } from '@/lib/buffer';
 
 export async function GET() {
   const user = await getSessionUser();
@@ -56,8 +57,42 @@ export async function POST(request) {
     }
 
     if (platform === 'tiktok') {
-      const redirectUrl = `/api/tiktok/authorize?client_key=${encodeURIComponent(trimmedCredentials.clientKey)}&is_sandbox=${trimmedCredentials.isSandbox}`;
-      return Response.json({ success: true, redirectUrl });
+      const { bufferApiKey, channelId } = trimmedCredentials;
+
+      if (!bufferApiKey) {
+        return Response.json({ error: 'Buffer API Key is required to connect TikTok' }, { status: 400 });
+      }
+
+      try {
+        const { channel, organizationId } = await findTikTokChannel(bufferApiKey, channelId);
+
+        const updatedCredentials = {
+          bufferApiKey,
+          channelId: channel.id,
+          channelName: channel.name || channel.displayName || 'TikTok',
+          channelAvatar: channel.avatar || null,
+          organizationId,
+          service: 'tiktok',
+        };
+
+        await query(
+          `UPDATE connected_platforms 
+           SET credentials = $1::jsonb, is_active = true, connected_at = NOW() 
+           WHERE user_id = $2 AND platform = $3`,
+          [JSON.stringify(updatedCredentials), userId, 'tiktok']
+        );
+
+        return Response.json({
+          success: true,
+          channel: {
+            id: channel.id,
+            name: channel.name || channel.displayName,
+          },
+        });
+      } catch (err) {
+        console.error('Failed to verify TikTok via Buffer:', err);
+        return Response.json({ error: err.message || 'Failed to connect TikTok via Buffer API' }, { status: 400 });
+      }
     }
 
     if (platform === 'youtube') {

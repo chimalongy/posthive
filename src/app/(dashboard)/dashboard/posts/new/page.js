@@ -39,6 +39,7 @@ function NewPostContent() {
   const [postMode, setPostMode] = useState('now');
   const [scheduledAt, setScheduledAt] = useState('');
   const [scheduledConfirm, setScheduledConfirm] = useState(null);
+  const [youtubeScheduleType, setYoutubeScheduleType] = useState('youtube_native');
 
   const fetchData = useCallback(async () => {
     try {
@@ -83,7 +84,10 @@ function NewPostContent() {
         media_id: selectedMediaId,
         caption: caption.trim(),
         platforms: selectedPlatforms,
-        ...(postMode === 'schedule' && { scheduled_at: new Date(scheduledAt).toISOString() }),
+        ...(postMode === 'schedule' && {
+          scheduled_at: new Date(scheduledAt).toISOString(),
+          youtube_schedule_type: youtubeScheduleType,
+        }),
       };
 
       const res = await fetch('/api/post', {
@@ -95,7 +99,12 @@ function NewPostContent() {
       if (!res.ok) throw new Error(data.error || 'Failed to create post');
 
       if (data.scheduled) {
-        setScheduledConfirm({ postId: data.postId, scheduledAt: data.scheduledAt });
+        setScheduledConfirm({
+          postId: data.postId,
+          scheduledAt: data.scheduledAt,
+          youtubeNative: data.youtubeNative,
+          youtubeVideoId: data.youtubeVideoId,
+        });
       } else {
         setResults(data.results);
       }
@@ -136,6 +145,22 @@ function NewPostContent() {
             at {scheduledDate.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
           </p>
         </div>
+
+        {scheduledConfirm.youtubeNative && (
+          <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-left text-xs space-y-1.5 w-full">
+            <div className="flex items-center gap-1.5 font-semibold text-red-700 dark:text-red-300">
+              <Check className="w-3.5 h-3.5" />
+              Uploaded to YouTube (Private)
+            </div>
+            <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">
+              The video has been uploaded immediately to your YouTube channel in <strong>Private</strong> status. YouTube will process HD/4K transcode in advance and automatically publish it publicly at your scheduled time.
+            </p>
+            {scheduledConfirm.youtubeVideoId && (
+              <p className="font-mono text-[11px] text-zinc-500">Video ID: {scheduledConfirm.youtubeVideoId}</p>
+            )}
+          </div>
+        )}
+
         <p className="text-xs text-zinc-400">You can cancel this from the Schedule page before the scheduled time.</p>
         <div className="flex gap-3 w-full">
           <button onClick={() => { setScheduledConfirm(null); resetForm(); }}
@@ -383,6 +408,74 @@ function NewPostContent() {
                         <Clock className="w-3 h-3" />
                         At least 2 minutes in the future · powered by QStash
                       </p>
+
+                      {selectedPlatforms.includes('youtube') && (
+                        <div className="mt-3.5 p-3.5 rounded-xl border border-red-200 dark:border-red-900/40 bg-red-50/40 dark:bg-red-950/20 space-y-2.5 text-left">
+                          <div className="flex items-center gap-2">
+                            <div className="w-5 h-5 rounded-md bg-red-600 text-white flex items-center justify-center shrink-0">
+                              <Video className="w-3 h-3" />
+                            </div>
+                            <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                              YouTube Scheduling Method
+                            </span>
+                          </div>
+
+                          <div className="space-y-2">
+                            {/* Option 1: YouTube Native Scheduling */}
+                            <label
+                              className={`flex items-start gap-2.5 p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                                youtubeScheduleType === 'youtube_native'
+                                  ? 'border-red-500 bg-white dark:bg-zinc-900 shadow-sm text-zinc-900 dark:text-zinc-100'
+                                  : 'border-zinc-200 dark:border-zinc-800 bg-transparent text-zinc-600 dark:text-zinc-400 hover:border-zinc-300 dark:hover:border-zinc-700'
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name="youtubeScheduleType"
+                                value="youtube_native"
+                                checked={youtubeScheduleType === 'youtube_native'}
+                                onChange={() => setYoutubeScheduleType('youtube_native')}
+                                className="mt-0.5 text-red-600 focus:ring-red-500"
+                              />
+                              <div className="space-y-0.5">
+                                <div className="flex items-center gap-1.5 font-medium">
+                                  <span>YouTube Native Scheduling</span>
+                                  <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300">
+                                    RECOMMENDED
+                                  </span>
+                                </div>
+                                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                                  Uploads immediately to YouTube as <strong>Private</strong>. YouTube completes HD/4K processing in advance and automatically flips it to <strong>Public</strong> at your scheduled time.
+                                </p>
+                              </div>
+                            </label>
+
+                            {/* Option 2: PostHive Delayed Queue */}
+                            <label
+                              className={`flex items-start gap-2.5 p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
+                                youtubeScheduleType === 'posthive'
+                                  ? 'border-red-500 bg-white dark:bg-zinc-900 shadow-sm text-zinc-900 dark:text-zinc-100'
+                                  : 'border-zinc-200 dark:border-zinc-800 bg-transparent text-zinc-600 dark:text-zinc-400 hover:border-zinc-300 dark:hover:border-zinc-700'
+                              }`}
+                            >
+                              <input
+                                type="radio"
+                                name="youtubeScheduleType"
+                                value="posthive"
+                                checked={youtubeScheduleType === 'posthive'}
+                                onChange={() => setYoutubeScheduleType('posthive')}
+                                className="mt-0.5 text-red-600 focus:ring-red-500"
+                              />
+                              <div className="space-y-0.5">
+                                <p className="font-medium">PostHive Delayed Queue</p>
+                                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                                  Video stays in PostHive storage. Upload to YouTube only begins when the scheduled time arrives.
+                                </p>
+                              </div>
+                            </label>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>

@@ -81,9 +81,9 @@ export default function PlatformCard({ platform, connected, details, onConnect, 
                 <Check className="w-3.5 h-3.5" />
                 Connected
               </span>
-              {platform === 'tiktok' && details?.credentials?.isSandbox && (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-50 dark:bg-amber-900/20 text-amber-700 dark:text-amber-300 text-xs font-bold uppercase tracking-wider border border-amber-200 dark:border-amber-800">
-                  Sandbox
+              {platform === 'tiktok' && (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-900/20 text-indigo-700 dark:text-indigo-300 text-xs font-medium border border-indigo-200 dark:border-indigo-800">
+                  {details?.credentials?.channelName ? `@${details.credentials.channelName}` : 'via Buffer'}
                 </span>
               )}
             </div>

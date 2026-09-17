@@ -166,6 +166,60 @@ export async function POST(req) {
         },
       };
 
+      // ── Option: YouTube Native Scheduling for External API ──
+      if (targetPlatform === 'youtube' && (body.youtube_schedule_type === 'youtube_native' || body.youtube_schedule === 'native')) {
+        const platformRecord = platformRes.rows[0];
+        const creds = platformRecord.credentials;
+
+        const ytResult = await postToYouTube(
+          creds,
+          mediaUrl,
+          youtubeTitle,
+          youtubeDescription,
+          youtubeThumbnailUrl,
+          { publishAt: scheduleDate, privacyStatus: 'private' }
+        );
+
+        if (!ytResult.success) {
+          return apiJsonResponse(
+            { error: `YouTube Native Scheduling failed: ${ytResult.error}` },
+            500
+          );
+        }
+
+        if (ytResult.updatedTokens) {
+          const updated = { ...creds, ...ytResult.updatedTokens };
+          await query(
+            'UPDATE connected_platforms SET credentials = $1 WHERE id = $2',
+            [JSON.stringify(updated), platformRecord.id]
+          );
+        }
+
+        const initialResults = {
+          youtube: {
+            ...ytResult,
+            platform: 'youtube',
+            scheduledOnYouTube: true,
+          },
+        };
+
+        const postRes = await query(
+          `INSERT INTO posts (user_id, media_id, caption, platforms, status, scheduled_at, results)
+           VALUES ($1, $2, $3, $4, 'scheduled', $5, $6::jsonb)
+           RETURNING id`,
+          [userId, mediaId, youtubeTitle, ['youtube'], scheduleDate, JSON.stringify(initialResults)]
+        );
+
+        return apiJsonResponse({
+          scheduled: true,
+          youtubeNative: true,
+          postId: postRes.rows[0].id,
+          youtubeVideoId: ytResult.postId,
+          platform: 'youtube',
+          scheduledAt: scheduleDate.toISOString(),
+        });
+      }
+
       // Insert post record as 'scheduled'
       const postCaption = targetPlatform === 'youtube' ? youtubeTitle : (caption || '');
       const postRes = await query(

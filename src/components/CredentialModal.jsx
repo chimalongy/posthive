@@ -54,14 +54,24 @@ const platformConfig = {
   },
 
   tiktok: {
-    name: 'TikTok',
+    name: 'TikTok (via Buffer)',
     fields: [
-      { key: 'clientKey', label: 'Client Key', type: 'text', help: 'https://developers.tiktok.com/' },
-      { key: 'clientSecret', label: 'Client Secret', type: 'password', help: 'https://developers.tiktok.com/' },
-      { key: 'isSandbox', label: 'Test Mode (Sandbox)', type: 'checkbox', help: 'https://developers.tiktok.com/doc/add-a-sandbox' },
+      {
+        key: 'bufferApiKey',
+        label: 'Buffer API Key',
+        type: 'password',
+        help: 'https://publish.buffer.com/settings/api',
+      },
+      {
+        key: 'channelId',
+        label: 'TikTok Channel ID (Optional — auto-detected if empty)',
+        type: 'text',
+        optional: true,
+        help: 'https://publish.buffer.com/settings/channels',
+      },
     ],
     warning:
-      'TikTok requires OAuth authorization. Enter your app credentials from the TikTok Developer Portal, then click "Save & Authorize" to connect your account.',
+      'PostHive connects to TikTok using the Buffer API. First, ensure your TikTok account is added as a connected channel in Buffer (at publish.buffer.com). Then generate your API Key in Buffer Settings (publish.buffer.com/settings/api) and paste it here.',
   },
 
   // ─── Twitter / X ──────────────────────────────────────────────────────────
@@ -169,7 +179,6 @@ export default function CredentialModal({ platform, onSave, onClose }) {
   const needsOAuth =
     platform === 'facebook' ||
     platform === 'youtube' ||
-    platform === 'tiktok' ||
     platform === 'twitter' ||
     platform === 'mastodon';
 

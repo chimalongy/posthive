@@ -97,33 +97,25 @@ const guides = {
     ],
   },
   tiktok: {
-    name: 'TikTok',
+    name: 'TikTok (via Buffer)',
     steps: [
       {
-        title: 'Create a TikTok Developer Account',
-        desc: 'Go to developers.tiktok.com and sign in with your TikTok account.',
-        link: 'https://developers.tiktok.com/',
+        title: 'Connect TikTok to Buffer',
+        desc: 'Log in to Buffer (buffer.com). Go to "Channels" and add your TikTok account as a connected channel.',
+        link: 'https://publish.buffer.com/channels',
       },
       {
-        title: 'Create a New App',
-        desc: 'Click "Create App" and fill in the app details. Choose "Web" as the platform.',
+        title: 'Navigate to API Settings',
+        desc: 'In your Buffer dashboard, click on your profile/organization settings, then navigate to "API" (or visit publish.buffer.com/settings/api).',
+        link: 'https://publish.buffer.com/settings/api',
       },
       {
-        title: 'Configure Redirect URI',
-        desc: 'In your app settings, add this redirect URI: {redirectUri}',
+        title: 'Generate an API Key',
+        desc: 'Under "API Keys", click "Create API Key". Give it a name (e.g. "PostHive") and copy your newly generated personal API key.',
       },
       {
-        title: 'Request Required Scopes',
-        desc: 'Ensure your app has these scopes enabled: user.info.basic, video.upload, video.publish.',
-      },
-      {
-        title: 'Add Sandbox Users (Optional)',
-        desc: 'For testing before app review, add your TikTok account under "Sandbox" in the Developer Portal. Enable "Test Mode (Sandbox)" in PostHive.',
-        link: 'https://developers.tiktok.com/doc/add-a-sandbox',
-      },
-      {
-        title: 'Get App Credentials',
-        desc: 'Copy the Client Key and Client Secret from the app dashboard. Paste them into PostHive and click "Save & Authorize".',
+        title: 'Paste API Key into PostHive',
+        desc: 'In PostHive, click "Connect" on the TikTok card, paste your Buffer API Key, and save. PostHive will automatically detect and link your connected TikTok channel!',
       },
     ],
   },

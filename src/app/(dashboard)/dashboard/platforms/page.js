@@ -116,7 +116,8 @@ function PlatformsContent() {
     } else if (platform === 'youtube') {
       redirectUrl = `/api/youtube/authorize?clientId=${encodeURIComponent(record.credentials.clientId)}`;
     } else if (platform === 'tiktok') {
-      redirectUrl = `/api/tiktok/authorize?client_key=${encodeURIComponent(record.credentials.clientKey)}&is_sandbox=${record.credentials.isSandbox}`;
+      setModalPlatform('tiktok');
+      return;
     } else if (platform === 'twitter') {
       redirectUrl = `/api/twitter/authorize?apiKey=${encodeURIComponent(record.credentials.apiKey)}`;
     } else if (platform === 'mastodon') {

@@ -62,8 +62,13 @@ export async function POST(req) {
       });
     }
 
-    const body = await req.json();
-    const { platforms: selectedPlatformNames, caption, media_id, scheduled_at } = body;
+    const {
+      platforms: selectedPlatformNames,
+      caption,
+      media_id,
+      scheduled_at,
+      youtube_schedule_type,
+    } = body;
 
     if (!selectedPlatformNames || !Array.isArray(selectedPlatformNames) || selectedPlatformNames.length === 0) {
       return new Response(JSON.stringify({ error: 'No platforms selected' }), {
@@ -93,38 +98,126 @@ export async function POST(req) {
         );
       }
 
-      // 1. Insert the post with status = 'scheduled'
+      const initialResults = {};
+      const isYouTubeNative =
+        selectedPlatformNames.includes('youtube') &&
+        youtube_schedule_type === 'youtube_native';
+
+      // ── Option 1: YouTube Native Scheduling (Upload Now as Private with publishAt) ──
+      if (isYouTubeNative) {
+        // 1. Fetch Media details
+        let mediaUrl = null;
+        let isVideo = false;
+        let mediaType = 'video/mp4';
+
+        if (media_id) {
+          const mediaRes = await query(
+            'SELECT * FROM media_uploads WHERE id = $1 AND user_id = $2',
+            [media_id, user.id]
+          );
+          const mediaData = mediaRes.rows[0];
+          if (mediaData) {
+            mediaUrl = mediaData.public_url;
+            mediaType = mediaData.file_type;
+            isVideo = mediaType?.startsWith('video/');
+          }
+        }
+
+        if (!mediaUrl || !isVideo) {
+          return new Response(
+            JSON.stringify({ error: 'YouTube requires a video file for uploading.' }),
+            { status: 400, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+
+        // 2. Fetch YouTube credentials
+        const ytRes = await query(
+          "SELECT * FROM connected_platforms WHERE user_id = $1 AND platform = 'youtube' AND is_active = TRUE",
+          [user.id]
+        );
+
+        if (ytRes.rows.length === 0) {
+          return new Response(
+            JSON.stringify({ error: 'YouTube account is not connected or is inactive.' }),
+            { status: 400, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+
+        const ytRecord = ytRes.rows[0];
+        const ytCreds = ytRecord.credentials;
+
+        // 3. Upload immediately to YouTube with publishAt
+        const ytResult = await postToYouTube(ytCreds, mediaUrl, caption, mediaType, null, {
+          publishAt: scheduleDate,
+          privacyStatus: 'private',
+        });
+
+        if (!ytResult.success) {
+          return new Response(
+            JSON.stringify({ error: `YouTube Native Scheduling failed: ${ytResult.error}` }),
+            { status: 400, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+
+        if (ytResult.updatedTokens) {
+          const updated = { ...ytCreds, ...ytResult.updatedTokens };
+          await query(
+            'UPDATE connected_platforms SET credentials = $1 WHERE id = $2',
+            [JSON.stringify(updated), ytRecord.id]
+          );
+        }
+
+        initialResults.youtube = {
+          ...ytResult,
+          platform: 'youtube',
+          scheduledOnYouTube: true,
+        };
+      }
+
+      // Check if there are other platforms that still need PostHive/QStash scheduling
+      const otherPlatforms = selectedPlatformNames.filter((p) =>
+        isYouTubeNative ? p !== 'youtube' : true
+      );
+
+      // Insert the post with status = 'scheduled'
       const postRes = await query(
         `INSERT INTO posts (user_id, media_id, caption, platforms, status, scheduled_at, results)
-         VALUES ($1, $2, $3, $4, 'scheduled', $5, '{}'::jsonb)
+         VALUES ($1, $2, $3, $4, 'scheduled', $5, $6::jsonb)
          RETURNING id`,
-        [user.id, media_id || null, caption || '', selectedPlatformNames, scheduleDate]
+        [user.id, media_id || null, caption || '', selectedPlatformNames, scheduleDate, JSON.stringify(initialResults)]
       );
       const postId = postRes.rows[0].id;
 
-      // 2. Enqueue to QStash with notBefore = Unix seconds of scheduleDate
-      const { qstashClient } = await import('@/lib/qstash');
-      const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
-      const callbackUrl = `${appUrl}/api/post-scheduled`;
+      let qstashMessageId = null;
 
-      const qstashRes = await qstashClient.publishJSON({
-        url: callbackUrl,
-        body: { postId, userId: user.id },
-        notBefore: Math.floor(scheduleDate.getTime() / 1000),
-      });
+      // If other platforms exist, enqueue them to QStash
+      if (otherPlatforms.length > 0) {
+        const { qstashClient } = await import('@/lib/qstash');
+        const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
+        const callbackUrl = `${appUrl}/api/post-scheduled`;
 
-      // 3. Save the QStash message ID so we can cancel it later
-      await query(
-        'UPDATE posts SET qstash_message_id = $1 WHERE id = $2',
-        [qstashRes.messageId, postId]
-      );
+        const qstashRes = await qstashClient.publishJSON({
+          url: callbackUrl,
+          body: { postId, userId: user.id },
+          notBefore: Math.floor(scheduleDate.getTime() / 1000),
+        });
+
+        qstashMessageId = qstashRes.messageId;
+
+        await query(
+          'UPDATE posts SET qstash_message_id = $1 WHERE id = $2',
+          [qstashMessageId, postId]
+        );
+      }
 
       return new Response(
         JSON.stringify({
           scheduled: true,
           postId,
           scheduledAt: scheduleDate.toISOString(),
-          messageId: qstashRes.messageId,
+          messageId: qstashMessageId,
+          youtubeNative: isYouTubeNative,
+          youtubeVideoId: initialResults.youtube?.postId || null,
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
