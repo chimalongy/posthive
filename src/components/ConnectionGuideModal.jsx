@@ -65,34 +65,25 @@ const guides = {
     ],
   },
   youtube: {
-    name: 'YouTube',
+    name: 'YouTube (via Anaella)',
     steps: [
       {
-        title: 'Create a Google Cloud Project',
-        desc: 'Go to Google Cloud Console and create a new project.',
-        link: 'https://console.cloud.google.com/projectcreate',
+        title: 'Create or Sign In to an Anaella Workspace',
+        desc: 'Go to anaella.com and sign in to your workspace.',
+        link: 'https://anaella.com',
       },
       {
-        title: 'Enable YouTube Data API v3',
-        desc: 'In API & Services → Library, search for "YouTube Data API v3" and click Enable.',
-        link: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com',
+        title: 'Generate an Anaella API Key',
+        desc: 'In Anaella, go to Settings → API keys and create a new API key (starts with ana_...).',
+        link: 'https://anaella.com',
       },
       {
-        title: 'Create OAuth 2.0 Credentials',
-        desc: 'Go to API & Services → Credentials → Create Credentials → OAuth client ID. Select "Web application".',
-        link: 'https://console.cloud.google.com/apis/credentials',
+        title: 'Connect Your YouTube Channel',
+        desc: 'Link your YouTube channel in Anaella (or skip this step and let PostHive redirect you to Anaella’s hosted YouTube connect screen automatically).',
       },
       {
-        title: 'Add Authorized Redirect URI',
-        desc: 'Add this exact URI to "Authorized redirect URIs": {redirectUri}',
-      },
-      {
-        title: 'Get Client ID & Secret',
-        desc: 'Copy the Client ID and Client Secret from the credentials page. Paste them into PostHive and click "Save & Authorize".',
-      },
-      {
-        title: 'Consent Screen Setup',
-        desc: 'If prompted, configure the OAuth consent screen. For testing, add your email as a test user.',
+        title: 'Paste Your Anaella API Key in PostHive',
+        desc: 'Click "Connect" on the YouTube card in PostHive, paste your Anaella API Key (and optional Channel ID if you have multiple channels), and click Save.',
       },
     ],
   },

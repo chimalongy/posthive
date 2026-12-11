@@ -53,6 +53,16 @@ async function handler(req) {
     return Response.json({ skipped: true, reason: `Status is already "${post.status}"` });
   }
 
+  // Atomically claim the post so concurrent QStash deliveries cannot double-post
+  const claimRes = await query(
+    "UPDATE posts SET status = 'processing' WHERE id = $1 AND user_id = $2 AND status = 'scheduled' RETURNING id",
+    [postId, userId]
+  );
+  if (claimRes.rows.length === 0) {
+    console.warn(`[post-scheduled] Post ${postId} already claimed or processed, skipping.`);
+    return Response.json({ skipped: true, reason: 'Already claimed by another worker' });
+  }
+
   // 2. Extract scheduling metadata (set by /api/publish when scheduling via API key)
   // This carries YouTube-specific params and pre-resolved media info.
   const scheduledMeta = post.results?._scheduled_meta || null;
@@ -109,29 +119,44 @@ async function handler(req) {
           result = await postToTwitter(creds, mediaUrl, post.caption, isVideo);
           break;
         case 'youtube': {
-          // If video was already uploaded and scheduled on YouTube natively, skip re-uploading
+          // If video was already uploaded/scheduled in Anaella, skip re-uploading
           if (post.results?.youtube?.scheduledOnYouTube) {
             results.push({
               platform: 'youtube',
               success: true,
               postId: post.results.youtube.postId,
+              anaellaPostId: post.results.youtube.anaellaPostId || post.results.youtube.postId,
+              youtubeUrl: post.results.youtube.youtubeUrl || null,
               scheduledOnYouTube: true,
-              publishAt: post.results.youtube.publishAt,
-              note: 'Video was uploaded in advance and scheduled natively on YouTube',
+              scheduledAt: post.results.youtube.scheduledAt || null,
+              note: 'Video was scheduled directly in Anaella',
             });
             continue;
           }
 
           // Use YouTube-specific params from _scheduled_meta if available
-          // (populated by /api/publish scheduling path)
           const ytTitle = scheduledMeta?.youtubeTitle || post.caption;
-          const ytDesc  = scheduledMeta?.youtubeDescription || null;
+          const ytDesc = scheduledMeta?.youtubeDescription || post.caption || null;
           const ytThumb = scheduledMeta?.youtubeThumbnailUrl || null;
-          result = await postToYouTube(creds, mediaUrl, ytTitle, ytDesc, ytThumb);
+          result = await postToYouTube(creds, mediaUrl, ytTitle, ytDesc, ytThumb, {
+            privacyStatus: scheduledMeta?.uploadAsPrivate
+              ? 'private'
+              : (scheduledMeta?.privacyStatus || 'public'),
+            tags: scheduledMeta?.tags || null,
+            categoryId: scheduledMeta?.categoryId || null,
+            ...(typeof scheduledMeta?.madeForKids === 'boolean'
+              ? { madeForKids: scheduledMeta.madeForKids }
+              : {}),
+            ...(typeof scheduledMeta?.aiGenerated === 'boolean'
+              ? { aiGenerated: scheduledMeta.aiGenerated }
+              : {}),
+          });
           break;
         }
         case 'tiktok':
-          result = await postToTikTok(creds, mediaUrl, post.caption, mediaType);
+          result = await postToTikTok(creds, mediaUrl, post.caption, mediaType, {
+            tags: scheduledMeta?.tags || null,
+          });
           break;
         case 'bluesky':
           result = await postToBluesky(creds, mediaUrl, post.caption, isVideo, mediaType);

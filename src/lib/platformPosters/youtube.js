@@ -1,37 +1,63 @@
-// PostHive — Complete YouTube poster (Resumable Chunked Upload)
-// Following Google's best practices for the YouTube Data API v3.
+/**
+ * PostHive — YouTube Poster via Anaella API
+ * Documentation: https://api.anaella.com/swagger (POST /v1/posts)
+ */
 
-import tinify from 'tinify';
+import { createAnaellaPost } from '@/lib/anaella';
+
+const VALID_PRIVACY_STATUSES = new Set(['public', 'unlisted', 'private']);
 
 /**
- * Compresses an image buffer using TinyPNG if it exceeds 2MB.
- * @param {ArrayBuffer} buffer - The raw image buffer
- * @param {string} contentType - The image MIME type
- * @returns {Promise<{ buffer: ArrayBuffer, contentType: string }>}
+ * Normalize tags input (array or comma-separated string) into Anaella's string[] format.
+ *
+ * @param {string[]|string|null|undefined} tags
+ * @returns {string[]}
  */
-async function compressIfNeeded(buffer, contentType) {
-  const TWO_MB = 2 * 1024 * 1024;
-
-  if (buffer.byteLength <= TWO_MB) {
-    console.log(`Thumbnail is ${(buffer.byteLength / 1024).toFixed(1)}KB — no compression needed.`);
-    return { buffer, contentType };
+function normalizeTags(tags) {
+  if (Array.isArray(tags)) {
+    return tags
+      .map((t) => String(t).trim().replace(/^#/, ''))
+      .filter(Boolean);
   }
-
-  console.log(`Thumbnail is ${(buffer.byteLength / 1024 / 1024).toFixed(2)}MB — compressing with TinyPNG...`);
-
-  tinify.key = process.env.TINIFY_API_KEY;
-
-  const inputBuffer = Buffer.from(buffer);
-  const compressed = await tinify.fromBuffer(inputBuffer).toBuffer();
-
-  console.log(`✓ Compressed thumbnail: ${(buffer.byteLength / 1024 / 1024).toFixed(2)}MB → ${(compressed.byteLength / 1024).toFixed(1)}KB`);
-
-  // TinyPNG always returns the same format, so contentType stays the same
-  return { buffer: compressed.buffer.slice(compressed.byteOffset, compressed.byteOffset + compressed.byteLength), contentType };
+  if (typeof tags === 'string' && tags.trim()) {
+    return tags
+      .split(',')
+      .map((t) => t.trim().replace(/^#/, ''))
+      .filter(Boolean);
+  }
+  return [];
 }
 
 /**
- * Main export for PostHive
+ * Upload and publish (or schedule) a video to YouTube via Anaella.
+ *
+ * @param {object} credentials - Stored platform credentials from connected_platforms
+ * @param {string} credentials.anaellaApiKey - User's Anaella API key (ana_...)
+ * @param {string} credentials.channelId - Connected YouTube channel ID in Anaella
+ * @param {string|null} mediaUrl - Publicly accessible video URL
+ * @param {string} titleOrCaption - Video title (max 100 chars) or fallback caption
+ * @param {string|null|object} [description] - Video description (or options object for legacy callers)
+ * @param {string|null|object} [thumbnailUrl] - Public HTTPS JPEG/PNG thumbnail URL (or options object)
+ * @param {object} [options] - Additional YouTube/Anaella upload parameters
+ * @param {string|Date|null} [options.publishAt] - ISO-8601 timestamp or Date to schedule in Anaella
+ * @param {string|null} [options.when] - Explicit Anaella `when` value ("now", "draft", or ISO-8601)
+ * @param {'public'|'unlisted'|'private'} [options.privacyStatus]
+ * @param {string[]|string} [options.tags]
+ * @param {string} [options.categoryId]
+ * @param {boolean} [options.madeForKids]
+ * @param {boolean} [options.aiGenerated]
+ * @returns {Promise<{
+ *   success: boolean,
+ *   postId?: string,
+ *   anaellaPostId?: string,
+ *   youtubeUrl?: string|null,
+ *   status?: string,
+ *   privacyStatus?: string,
+ *   scheduledAt?: string|null,
+ *   scheduledOnYouTube?: boolean,
+ *   note?: string,
+ *   error?: string
+ * }>}
  */
 export async function postToYouTube(
   credentials,
@@ -41,9 +67,24 @@ export async function postToYouTube(
   thumbnailUrl = null,
   options = {}
 ) {
-  const { clientId, clientSecret, refreshToken } = credentials;
+  const { anaellaApiKey, channelId } = credentials || {};
 
-  // Flexible argument handling for options
+  if (!anaellaApiKey || !channelId) {
+    return {
+      success: false,
+      error:
+        'Missing Anaella API Key or YouTube Channel ID. Please reconnect your YouTube account in Platforms.',
+    };
+  }
+
+  if (!mediaUrl) {
+    return {
+      success: false,
+      error: 'YouTube requires a video file URL. Text-only or image-only posts are not supported.',
+    };
+  }
+
+  // Flexible argument handling for legacy positional signatures
   let opts = options || {};
   let resolvedDescription = description;
   let resolvedThumbnail = thumbnailUrl;
@@ -57,208 +98,117 @@ export async function postToYouTube(
     resolvedThumbnail = null;
   }
 
-  // Handle backward compatibility where the 4th parameter passed from the UI composer is mediaType string (e.g. 'video/mp4')
-  if (typeof resolvedDescription === 'string' && (resolvedDescription.includes('/') || resolvedDescription === 'video/mp4')) {
+  // Handle callers that pass MIME type as 4th argument (e.g. 'video/mp4')
+  if (
+    typeof resolvedDescription === 'string' &&
+    (resolvedDescription.includes('/') || resolvedDescription === 'video/mp4')
+  ) {
     resolvedDescription = null;
   }
 
-  const { publishAt = null, privacyStatus = null, tags = null } = opts;
+  const {
+    publishAt = null,
+    when = null,
+    privacyStatus = null,
+    tags = null,
+    categoryId = null,
+    madeForKids = undefined,
+    aiGenerated = undefined,
+  } = opts;
 
-  let finalPrivacy = privacyStatus || 'public';
-  let formattedPublishAt = null;
+  const rawPrivacy = String(privacyStatus || 'public').toLowerCase().trim();
+  const finalPrivacy = VALID_PRIVACY_STATUSES.has(rawPrivacy) ? rawPrivacy : 'public';
 
-  if (publishAt) {
+  let whenValue = when || 'now';
+  let scheduledIso = null;
+
+  if (!when && publishAt) {
     const pubDate = new Date(publishAt);
+    if (isNaN(pubDate.getTime())) {
+      return {
+        success: false,
+        error: 'Invalid scheduled publishAt date for YouTube.',
+      };
+    }
+    scheduledIso = pubDate.toISOString();
+    whenValue = scheduledIso;
+  } else if (when && when !== 'now' && when !== 'draft') {
+    const pubDate = new Date(when);
     if (!isNaN(pubDate.getTime())) {
-      formattedPublishAt = pubDate.toISOString();
-      // YouTube Data API rule: Videos scheduled with publishAt MUST have privacyStatus = 'private'
-      finalPrivacy = 'private';
+      scheduledIso = pubDate.toISOString();
+      whenValue = scheduledIso;
     }
   }
 
-  if (!clientId || !clientSecret || !refreshToken) {
-    return { success: false, error: 'Missing YouTube OAuth credentials' };
-  }
+  const snippetTitle = (titleOrCaption || 'PostHive Upload').trim().slice(0, 100);
+  const snippetDescription = (
+    typeof resolvedDescription === 'string' && resolvedDescription.trim()
+      ? resolvedDescription
+      : titleOrCaption || ''
+  ).trim();
+
+  const resolvedTags = normalizeTags(tags);
+
+  const youtubeSettings = {
+    title: snippetTitle,
+    privacyStatus: finalPrivacy,
+    ...(resolvedTags.length > 0 ? { tags: resolvedTags } : {}),
+    ...(categoryId ? { categoryId: String(categoryId).trim() } : {}),
+    ...(typeof madeForKids === 'boolean' ? { madeForKids } : {}),
+    ...(typeof aiGenerated === 'boolean' ? { aiGenerated } : {}),
+    ...(resolvedThumbnail ? { thumbnailUrl: String(resolvedThumbnail).trim() } : {}),
+  };
+
+  const payload = {
+    channels: [channelId],
+    when: whenValue,
+    text: snippetDescription,
+    media: [{ url: mediaUrl }],
+    settings: {
+      [channelId]: {
+        youtube: youtubeSettings,
+      },
+    },
+  };
 
   try {
-    // Step 1: Exchange refresh token for access token
-    console.log('Refreshing YouTube access token...');
-    const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        client_id: clientId,
-        client_secret: clientSecret,
-        refresh_token: refreshToken,
-        grant_type: 'refresh_token',
-      }),
-    });
-
-    const tokenData = await tokenRes.json();
-    if (!tokenRes.ok || tokenData.error) {
-      return {
-        success: false,
-        error: `YouTube Auth Error: ${tokenData.error_description || tokenData.error}`,
-      };
-    }
-
-    const accessToken = tokenData.access_token;
-
-    // Step 2: Fetch the video file as binary
-    console.log('Fetching video from storage...');
-    const videoRes = await fetch(mediaUrl);
-    if (!videoRes.ok) {
-      return { success: false, error: 'Failed to fetch video file from storage' };
-    }
-    const videoBuffer = await videoRes.arrayBuffer();
-    const videoSize = videoBuffer.byteLength;
-
-    // Step 3: Initiate resumable upload
-    console.log(`Initiating YouTube resumable upload (privacy: ${finalPrivacy}${formattedPublishAt ? `, scheduled: ${formattedPublishAt}` : ''})...`);
-    const snippetTitle = resolvedDescription ? titleOrCaption : (titleOrCaption?.slice(0, 100) || 'PostHive Upload');
-    const snippetDescription = resolvedDescription || titleOrCaption || '';
-
-    let resolvedTags = [];
-    if (Array.isArray(tags)) {
-      resolvedTags = tags.map((t) => String(t).trim().replace(/^#/, '')).filter(Boolean);
-    } else if (typeof tags === 'string' && tags.trim()) {
-      resolvedTags = tags.split(',').map((t) => t.trim().replace(/^#/, '')).filter(Boolean);
-    }
-
-    const metadata = {
-      snippet: {
-        title: snippetTitle.slice(0, 100),
-        description: snippetDescription,
-        categoryId: '22', // Default: People & Blogs
-        ...(resolvedTags.length > 0 && { tags: resolvedTags }),
-      },
-      status: {
-        privacyStatus: finalPrivacy,
-        selfDeclaredMadeForKids: false,
-        ...(formattedPublishAt && { publishAt: formattedPublishAt }),
-      },
-    };
-
-    const initRes = await fetch(
-      'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json; charset=UTF-8',
-          'X-Upload-Content-Length': String(videoSize),
-          'X-Upload-Content-Type': 'video/mp4',
-        },
-        body: JSON.stringify(metadata),
-      }
+    console.log(
+      `[YouTube via Anaella] Creating post for channel ${channelId} (when: ${whenValue}, privacy: ${finalPrivacy})...`
     );
 
-    if (!initRes.ok) {
-      const err = await initRes.json();
-      const errorMessage = err.error?.message || 'Initialization failed';
-      if (errorMessage.includes('quota')) {
-        return { success: false, error: 'YouTube API quota exceeded. Please try again tomorrow.' };
-      }
-      return { success: false, error: `YouTube Init Error: ${errorMessage}` };
-    }
+    const data = await createAnaellaPost(anaellaApiKey, payload);
+    const channelResult =
+      data?.channels?.find((c) => c.accountId === channelId) || data?.channels?.[0] || null;
 
-    const uploadUrl = initRes.headers.get('location');
-    if (!uploadUrl) {
-      return { success: false, error: 'No upload session URL returned from YouTube' };
-    }
-
-    // Step 4: Upload the video bytes in chunks (Multiple of 256KB)
-    console.log('Transferring video to YouTube in chunks...');
-    const CHUNK_SIZE = 5 * 1024 * 1024; // 5 MB chunks (must be multiple of 256KB)
-    const totalChunks = Math.ceil(videoSize / CHUNK_SIZE);
-
-    for (let i = 0; i < totalChunks; i++) {
-      const start = i * CHUNK_SIZE;
-      const end = Math.min(start + CHUNK_SIZE, videoSize);
-      const chunk = videoBuffer.slice(start, end);
-
-      console.log(`Uploading YouTube chunk ${i + 1}/${totalChunks} (${chunk.byteLength} bytes)...`);
-
-      const uploadRes = await fetch(uploadUrl, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'video/mp4',
-          'Content-Length': String(chunk.byteLength),
-          'Content-Range': `bytes ${start}-${end - 1}/${videoSize}`,
-        },
-        body: chunk,
-      });
-
-      // 308 Resume Incomplete is expected for intermediate chunks
-      if (uploadRes.status === 308) {
-        continue;
-      }
-
-      // Success (final chunk)
-      if (uploadRes.ok) {
-        const finalData = await uploadRes.json();
-        const videoId = finalData.id;
-
-        // Step 5: Upload Custom Thumbnail if provided
-        if (thumbnailUrl) {
-          try {
-            console.log(`Fetching custom thumbnail from: ${thumbnailUrl}`);
-            const thumbRes = await fetch(thumbnailUrl);
-
-            if (!thumbRes.ok) {
-              console.warn(`[YouTube Poster] Failed to fetch thumbnail image: ${thumbRes.status}`);
-            } else {
-              const rawThumbBuffer = await thumbRes.arrayBuffer();
-              const rawContentType = thumbRes.headers.get('content-type') || 'image/jpeg';
-
-              // Compress thumbnail if it exceeds 2MB
-              const { buffer: thumbBuffer, contentType } = await compressIfNeeded(rawThumbBuffer, rawContentType);
-
-              console.log(`Uploading thumbnail for video ${videoId} (${(thumbBuffer.byteLength / 1024).toFixed(1)}KB)...`);
-              const thumbUploadRes = await fetch(
-                `https://www.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${videoId}&uploadType=media`,
-                {
-                  method: 'POST',
-                  headers: {
-                    Authorization: `Bearer ${accessToken}`,
-                    'Content-Type': contentType,
-                  },
-                  body: thumbBuffer,
-                }
-              );
-
-              if (thumbUploadRes.ok) {
-                console.log('✓ Custom thumbnail uploaded successfully!');
-              } else {
-                const errText = await thumbUploadRes.text();
-                console.warn(`[YouTube Poster] Custom thumbnail upload failed: ${errText}`);
-              }
-            }
-          } catch (thumbErr) {
-            console.warn('[YouTube Poster] Failed to set custom thumbnail:', thumbErr.message);
-          }
-        }
-
-        return {
-          success: true,
-          postId: videoId,
-          scheduledOnYouTube: !!formattedPublishAt,
-          publishAt: formattedPublishAt,
-          privacyStatus: finalPrivacy,
-        };
-      }
-
-      // Error
-      const errorData = await uploadRes.json();
+    if (channelResult?.status === 'failed' || channelResult?.failureReason) {
       return {
         success: false,
-        error: errorData.error?.message || `Upload failed at chunk ${i + 1}`,
+        anaellaPostId: data?.id || null,
+        error: channelResult?.failureReason || 'Anaella failed to publish the video to YouTube.',
       };
     }
 
-    return { success: false, error: 'Upload ended prematurely' };
+    const isScheduled = Boolean(scheduledIso) || channelResult?.status === 'scheduled';
+
+    return {
+      success: true,
+      postId: data.id,
+      anaellaPostId: data.id,
+      channelId,
+      youtubeUrl: channelResult?.url || null,
+      status: channelResult?.status || data.status,
+      privacyStatus: finalPrivacy,
+      scheduledOnYouTube: isScheduled,
+      scheduledAt: data.scheduledAt || scheduledIso,
+      note: isScheduled
+        ? 'Scheduled via Anaella. It will be published automatically at the scheduled time.'
+        : 'Submitted to YouTube via Anaella. Video processing/publishing runs asynchronously.',
+    };
   } catch (err) {
-    console.error('YouTube Poster Error:', err);
-    return { success: false, error: err.message || 'YouTube API error' };
+    console.error('[YouTube via Anaella] Post error:', err);
+    return {
+      success: false,
+      error: err.message || 'Failed to upload to YouTube via Anaella',
+    };
   }
 }

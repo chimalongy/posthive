@@ -39,7 +39,17 @@ function NewPostContent() {
   const [postMode, setPostMode] = useState('now');
   const [scheduledAt, setScheduledAt] = useState('');
   const [scheduledConfirm, setScheduledConfirm] = useState(null);
-  const [youtubeScheduleType, setYoutubeScheduleType] = useState('youtube_native');
+  const [youtubeScheduleType, setYoutubeScheduleType] = useState('anaella');
+
+  // YouTube (via Anaella) parameters
+  const [youtubeTitle, setYoutubeTitle] = useState('');
+  const [youtubeDescription, setYoutubeDescription] = useState('');
+  const [youtubePrivacyStatus, setYoutubePrivacyStatus] = useState('public');
+  const [youtubeTags, setYoutubeTags] = useState('');
+  const [youtubeCategoryId, setYoutubeCategoryId] = useState('');
+  const [youtubeThumbnailUrl, setYoutubeThumbnailUrl] = useState('');
+  const [youtubeMadeForKids, setYoutubeMadeForKids] = useState(false);
+  const [youtubeAiGenerated, setYoutubeAiGenerated] = useState(false);
 
   const fetchData = useCallback(async () => {
     try {
@@ -60,7 +70,8 @@ function NewPostContent() {
 
   const getMinDateTime = () => {
     const d = new Date(Date.now() + 5 * 60 * 1000);
-    return d.toISOString().slice(0, 16);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   };
 
   const handleSubmit = async (e) => {
@@ -84,6 +95,16 @@ function NewPostContent() {
         media_id: selectedMediaId,
         caption: caption.trim(),
         platforms: selectedPlatforms,
+        ...(selectedPlatforms.includes('youtube') && {
+          youtube_title: youtubeTitle.trim() || undefined,
+          youtube_description: youtubeDescription.trim() || undefined,
+          youtube_privacy_status: youtubePrivacyStatus,
+          youtube_tags: youtubeTags.trim() || undefined,
+          youtube_category_id: youtubeCategoryId || undefined,
+          youtube_thumbnail_url: youtubeThumbnailUrl.trim() || undefined,
+          youtube_made_for_kids: youtubeMadeForKids,
+          youtube_ai_generated: youtubeAiGenerated,
+        }),
         ...(postMode === 'schedule' && {
           scheduled_at: new Date(scheduledAt).toISOString(),
           youtube_schedule_type: youtubeScheduleType,
@@ -103,7 +124,7 @@ function NewPostContent() {
           postId: data.postId,
           scheduledAt: data.scheduledAt,
           youtubeNative: data.youtubeNative,
-          youtubeVideoId: data.youtubeVideoId,
+          anaellaPostId: data.anaellaPostId,
         });
       } else {
         setResults(data.results);
@@ -124,6 +145,14 @@ function NewPostContent() {
     setSelectedPlatforms([]);
     setScheduledAt('');
     setPostMode('now');
+    setYoutubeTitle('');
+    setYoutubeDescription('');
+    setYoutubePrivacyStatus('public');
+    setYoutubeTags('');
+    setYoutubeCategoryId('');
+    setYoutubeThumbnailUrl('');
+    setYoutubeMadeForKids(false);
+    setYoutubeAiGenerated(false);
     setError('');
   };
 
@@ -150,13 +179,13 @@ function NewPostContent() {
           <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-left text-xs space-y-1.5 w-full">
             <div className="flex items-center gap-1.5 font-semibold text-red-700 dark:text-red-300">
               <Check className="w-3.5 h-3.5" />
-              Uploaded to YouTube (Private)
+              Scheduled on YouTube via Anaella
             </div>
             <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">
-              The video has been uploaded immediately to your YouTube channel in <strong>Private</strong> status. YouTube will process HD/4K transcode in advance and automatically publish it publicly at your scheduled time.
+              Your video post has been queued directly in Anaella and will be published to your YouTube channel automatically at the scheduled time.
             </p>
-            {scheduledConfirm.youtubeVideoId && (
-              <p className="font-mono text-[11px] text-zinc-500">Video ID: {scheduledConfirm.youtubeVideoId}</p>
+            {scheduledConfirm.anaellaPostId && (
+              <p className="font-mono text-[11px] text-zinc-500">Anaella Post ID: {scheduledConfirm.anaellaPostId}</p>
             )}
           </div>
         )}
@@ -346,6 +375,131 @@ function NewPostContent() {
                   />
                 </div>
 
+                {/* YouTube (via Anaella) Video Parameters */}
+                {selectedPlatforms.includes('youtube') && (
+                  <div className="p-4 rounded-xl border border-red-200 dark:border-red-900/40 bg-red-50/30 dark:bg-red-950/10 space-y-3">
+                    <div className="flex items-center gap-2">
+                      <div className="w-5 h-5 rounded-md bg-red-600 text-white flex items-center justify-center shrink-0">
+                        <Video className="w-3 h-3" />
+                      </div>
+                      <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                        YouTube Upload Settings (via Anaella)
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                          Video Title <span className="text-zinc-400">(optional, defaults to caption; max 100 chars)</span>
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={100}
+                          value={youtubeTitle}
+                          onChange={(e) => setYoutubeTitle(e.target.value)}
+                          placeholder="Leave blank to use caption"
+                          className="w-full border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 focus:ring-2 focus:ring-red-500 outline-none"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                          Video Description <span className="text-zinc-400">(optional, defaults to caption)</span>
+                        </label>
+                        <textarea
+                          rows={2}
+                          value={youtubeDescription}
+                          onChange={(e) => setYoutubeDescription(e.target.value)}
+                          placeholder="Leave blank to use caption"
+                          className="w-full border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 focus:ring-2 focus:ring-red-500 outline-none resize-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                          Privacy Status
+                        </label>
+                        <select
+                          value={youtubePrivacyStatus}
+                          onChange={(e) => setYoutubePrivacyStatus(e.target.value)}
+                          className="w-full border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 focus:ring-2 focus:ring-red-500 outline-none"
+                        >
+                          <option value="public">Public</option>
+                          <option value="unlisted">Unlisted</option>
+                          <option value="private">Private</option>
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                          Category
+                        </label>
+                        <select
+                          value={youtubeCategoryId}
+                          onChange={(e) => setYoutubeCategoryId(e.target.value)}
+                          className="w-full border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 focus:ring-2 focus:ring-red-500 outline-none"
+                        >
+                          <option value="">Default</option>
+                          <option value="22">People &amp; Blogs (22)</option>
+                          <option value="27">Education (27)</option>
+                          <option value="28">Science &amp; Technology (28)</option>
+                          <option value="24">Entertainment (24)</option>
+                          <option value="26">Howto &amp; Style (26)</option>
+                          <option value="20">Gaming (20)</option>
+                          <option value="10">Music (10)</option>
+                          <option value="25">News &amp; Politics (25)</option>
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                          Tags <span className="text-zinc-400">(comma-separated)</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={youtubeTags}
+                          onChange={(e) => setYoutubeTags(e.target.value)}
+                          placeholder="posthive, tutorial, automation"
+                          className="w-full border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 focus:ring-2 focus:ring-red-500 outline-none"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-2">
+                        <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                          Custom Thumbnail URL <span className="text-zinc-400">(optional HTTPS JPEG/PNG)</span>
+                        </label>
+                        <input
+                          type="url"
+                          value={youtubeThumbnailUrl}
+                          onChange={(e) => setYoutubeThumbnailUrl(e.target.value)}
+                          placeholder="https://example.com/thumbnail.jpg"
+                          className="w-full border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 focus:ring-2 focus:ring-red-500 outline-none"
+                        />
+                      </div>
+
+                      <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={youtubeMadeForKids}
+                          onChange={(e) => setYoutubeMadeForKids(e.target.checked)}
+                          className="rounded border-zinc-300 text-red-600 focus:ring-red-500"
+                        />
+                        Made for kids
+                      </label>
+
+                      <label className="flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={youtubeAiGenerated}
+                          onChange={(e) => setYoutubeAiGenerated(e.target.checked)}
+                          className="rounded border-zinc-300 text-red-600 focus:ring-red-500"
+                        />
+                        AI-generated / altered content
+                      </label>
+                    </div>
+                  </div>
+                )}
+
                 {/* When to post */}
                 <div>
                   <label className="text-xs font-semibold text-zinc-600 dark:text-zinc-400 uppercase tracking-wide mb-1.5 block">
@@ -421,10 +575,10 @@ function NewPostContent() {
                           </div>
 
                           <div className="space-y-2">
-                            {/* Option 1: YouTube Native Scheduling */}
+                            {/* Option 1: Anaella Native Scheduling */}
                             <label
                               className={`flex items-start gap-2.5 p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
-                                youtubeScheduleType === 'youtube_native'
+                                youtubeScheduleType === 'anaella'
                                   ? 'border-red-500 bg-white dark:bg-zinc-900 shadow-sm text-zinc-900 dark:text-zinc-100'
                                   : 'border-zinc-200 dark:border-zinc-800 bg-transparent text-zinc-600 dark:text-zinc-400 hover:border-zinc-300 dark:hover:border-zinc-700'
                               }`}
@@ -432,20 +586,20 @@ function NewPostContent() {
                               <input
                                 type="radio"
                                 name="youtubeScheduleType"
-                                value="youtube_native"
-                                checked={youtubeScheduleType === 'youtube_native'}
-                                onChange={() => setYoutubeScheduleType('youtube_native')}
+                                value="anaella"
+                                checked={youtubeScheduleType === 'anaella'}
+                                onChange={() => setYoutubeScheduleType('anaella')}
                                 className="mt-0.5 text-red-600 focus:ring-red-500"
                               />
                               <div className="space-y-0.5">
                                 <div className="flex items-center gap-1.5 font-medium">
-                                  <span>YouTube Native Scheduling</span>
+                                  <span>Anaella Native Scheduling</span>
                                   <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300">
                                     RECOMMENDED
                                   </span>
                                 </div>
                                 <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                                  Uploads immediately to YouTube as <strong>Private</strong>. YouTube completes HD/4K processing in advance and automatically flips it to <strong>Public</strong> at your scheduled time.
+                                  Queues the video in Anaella immediately using your scheduled timestamp and publishes it to YouTube automatically when the time arrives.
                                 </p>
                               </div>
                             </label>
@@ -469,7 +623,7 @@ function NewPostContent() {
                               <div className="space-y-0.5">
                                 <p className="font-medium">PostHive Delayed Queue</p>
                                 <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                                  Video stays in PostHive storage. Upload to YouTube only begins when the scheduled time arrives.
+                                  Post stays in PostHive storage. PostHive only calls Anaella when the scheduled time arrives.
                                 </p>
                               </div>
                             </label>

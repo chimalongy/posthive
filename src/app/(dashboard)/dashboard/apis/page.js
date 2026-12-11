@@ -26,10 +26,15 @@ export default function ApisPage() {
   const [playgroundCaption, setPlaygroundCaption] = useState('Hello world from the PostHive API! 🚀');
   const [playgroundMediaUrl, setPlaygroundMediaUrl] = useState('https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800');
   
-  // YouTube specific playground states
+  // YouTube specific playground states (via Anaella)
   const [playgroundYoutubeTitle, setPlaygroundYoutubeTitle] = useState('My Amazing Video Tutorial');
   const [playgroundYoutubeDescription, setPlaygroundYoutubeDescription] = useState('Learn how to use PostHive in under 5 minutes with our automated API publishing integrations!');
-  const [playgroundYoutubeThumbnailUrl, setPlaygroundYoutubeThumbnailUrl] = useState('https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800');
+  const [playgroundYoutubeThumbnailUrl, setPlaygroundYoutubeThumbnailUrl] = useState('');
+  const [playgroundYoutubePrivacy, setPlaygroundYoutubePrivacy] = useState('public');
+  const [playgroundYoutubeTags, setPlaygroundYoutubeTags] = useState('posthive, tutorial, api');
+  const [playgroundYoutubeCategoryId, setPlaygroundYoutubeCategoryId] = useState('22');
+  const [playgroundYoutubeMadeForKids, setPlaygroundYoutubeMadeForKids] = useState(false);
+  const [playgroundYoutubeAiGenerated, setPlaygroundYoutubeAiGenerated] = useState(false);
 
   const [playgroundResponse, setPlaygroundResponse] = useState(null);
   const [sendingPlayground, setSendingPlayground] = useState(false);
@@ -143,12 +148,21 @@ export default function ApisPage() {
     setPlaygroundResponse(null);
     try {
       const isYoutube = playgroundPlatform === 'youtube';
+      const parsedTags = playgroundYoutubeTags
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean);
       const bodyPayload = isYoutube ? {
         platform: 'youtube',
         post_title: playgroundYoutubeTitle,
         description: playgroundYoutubeDescription,
         media_url: playgroundMediaUrl,
-        thumbnail_url: playgroundYoutubeThumbnailUrl,
+        privacy_status: playgroundYoutubePrivacy,
+        ...(parsedTags.length > 0 ? { tags: parsedTags } : {}),
+        ...(playgroundYoutubeCategoryId ? { category_id: playgroundYoutubeCategoryId } : {}),
+        ...(playgroundYoutubeThumbnailUrl ? { thumbnail_url: playgroundYoutubeThumbnailUrl } : {}),
+        made_for_kids: playgroundYoutubeMadeForKids,
+        ai_generated: playgroundYoutubeAiGenerated,
       } : {
         platform: playgroundPlatform,
         caption: playgroundCaption,
@@ -181,12 +195,21 @@ export default function ApisPage() {
   };
 
   const isYoutube = playgroundPlatform === 'youtube';
+  const parsedPlaygroundTags = playgroundYoutubeTags
+    .split(',')
+    .map((t) => t.trim())
+    .filter(Boolean);
   const youtubePayloadStr = JSON.stringify({
     platform: 'youtube',
     post_title: playgroundYoutubeTitle,
     description: playgroundYoutubeDescription,
     media_url: playgroundMediaUrl,
-    thumbnail_url: playgroundYoutubeThumbnailUrl
+    privacy_status: playgroundYoutubePrivacy,
+    ...(parsedPlaygroundTags.length > 0 ? { tags: parsedPlaygroundTags } : {}),
+    ...(playgroundYoutubeCategoryId ? { category_id: playgroundYoutubeCategoryId } : {}),
+    ...(playgroundYoutubeThumbnailUrl ? { thumbnail_url: playgroundYoutubeThumbnailUrl } : {}),
+    made_for_kids: playgroundYoutubeMadeForKids,
+    ai_generated: playgroundYoutubeAiGenerated,
   }, null, 2);
 
   const standardPayloadStr = JSON.stringify({
@@ -533,15 +556,73 @@ print(response.json())`
                       <div>
                         <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5 uppercase tracking-wide flex items-center gap-1.5">
                           Thumbnail URL
-                          <span className="text-[10px] text-red-500 font-bold">*Required for YouTube</span>
+                          <span className="text-[10px] text-zinc-400 dark:text-zinc-500 font-normal lowercase">(optional public HTTPS JPEG/PNG)</span>
                         </label>
                         <input
                           type="text"
-                          placeholder="https://example.com/thumbnail.png"
+                          placeholder="https://example.com/thumbnail.jpg"
                           value={playgroundYoutubeThumbnailUrl}
                           onChange={(e) => setPlaygroundYoutubeThumbnailUrl(e.target.value)}
                           className="w-full text-xs px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 transition-colors"
                         />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5 uppercase tracking-wide">Privacy</label>
+                          <select
+                            value={playgroundYoutubePrivacy}
+                            onChange={(e) => setPlaygroundYoutubePrivacy(e.target.value)}
+                            className="w-full text-xs px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 transition-colors"
+                          >
+                            <option value="public">public</option>
+                            <option value="unlisted">unlisted</option>
+                            <option value="private">private</option>
+                          </select>
+                        </div>
+
+                        <div>
+                          <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5 uppercase tracking-wide">Category ID</label>
+                          <input
+                            type="text"
+                            placeholder="22"
+                            value={playgroundYoutubeCategoryId}
+                            onChange={(e) => setPlaygroundYoutubeCategoryId(e.target.value)}
+                            className="w-full text-xs px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 transition-colors"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-zinc-500 dark:text-zinc-400 mb-1.5 uppercase tracking-wide">Tags (comma-separated)</label>
+                        <input
+                          type="text"
+                          placeholder="posthive, tutorial, api"
+                          value={playgroundYoutubeTags}
+                          onChange={(e) => setPlaygroundYoutubeTags(e.target.value)}
+                          className="w-full text-xs px-3 py-2 rounded-lg border border-zinc-200 dark:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 focus:outline-none focus:ring-2 focus:ring-indigo-600/20 transition-colors"
+                        />
+                      </div>
+
+                      <div className="flex items-center gap-4">
+                        <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={playgroundYoutubeMadeForKids}
+                            onChange={(e) => setPlaygroundYoutubeMadeForKids(e.target.checked)}
+                            className="rounded border-zinc-300 text-indigo-600"
+                          />
+                          made_for_kids
+                        </label>
+                        <label className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={playgroundYoutubeAiGenerated}
+                            onChange={(e) => setPlaygroundYoutubeAiGenerated(e.target.checked)}
+                            className="rounded border-zinc-300 text-indigo-600"
+                          />
+                          ai_generated
+                        </label>
                       </div>
                     </>
                   ) : (

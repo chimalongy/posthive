@@ -124,10 +124,15 @@ export async function POST(req) {
     const privacyStatus = body.privacy_status || body.privacyStatus || (body.upload_as_private ? 'private' : null);
     const uploadAsPrivate = Boolean(body.upload_as_private || body.youtube_upload_private);
 
-    // YouTube-specific params
+    // YouTube-specific params (forwarded to Anaella POST /v1/posts)
     const youtubeTitle = (body.post_title || body.postTitle || body.title || caption).slice(0, 100);
     const youtubeDescription = body.description || caption;
     const youtubeThumbnailUrl = body.thumbnail_url || body.thumbnailUrl || null;
+    const youtubeCategoryId = body.category_id || body.categoryId || null;
+    const rawMadeForKids = body.made_for_kids ?? body.madeForKids;
+    const youtubeMadeForKids = typeof rawMadeForKids === 'boolean' ? rawMadeForKids : undefined;
+    const rawAiGenerated = body.ai_generated ?? body.aiGenerated;
+    const youtubeAiGenerated = typeof rawAiGenerated === 'boolean' ? rawAiGenerated : undefined;
 
     if (targetPlatforms.includes('youtube') && (!youtubeTitle || !mediaUrl || !youtubeDescription)) {
       return apiJsonResponse(
@@ -143,6 +148,13 @@ export async function POST(req) {
 
     if (mediaUrl) {
       ({ isVideo, mediaType, fileName } = await resolveMediaType(mediaUrl));
+    }
+
+    if (targetPlatforms.includes('youtube') && !isVideo) {
+      return apiJsonResponse(
+        { error: 'YouTube only supports video files. Please provide a valid video URL in media_url.' },
+        400
+      );
     }
 
     // 4. Verify connected platforms for user
@@ -200,6 +212,9 @@ export async function POST(req) {
           youtubeTitle,
           youtubeDescription,
           youtubeThumbnailUrl,
+          categoryId: youtubeCategoryId,
+          madeForKids: youtubeMadeForKids,
+          aiGenerated: youtubeAiGenerated,
         },
       };
 
@@ -209,14 +224,16 @@ export async function POST(req) {
         const platformRecord = userPlatforms.find((up) => up.platform === targetPlatform);
         const creds = platformRecord.credentials;
 
-        // Option: YouTube Native Scheduling
+        // Option: Native Anaella Scheduling for YouTube
         const isYtNative =
           targetPlatform === 'youtube' &&
-          (body.youtube_schedule_type === 'youtube_native' ||
+          (body.youtube_schedule_type === 'anaella' ||
+            body.youtube_schedule_type === 'youtube_native' ||
             body.youtube_schedule === 'native' ||
             uploadAsPrivate);
 
         if (isYtNative) {
+          const ytPrivacy = uploadAsPrivate ? 'private' : (privacyStatus || 'public');
           const ytResult = await postToYouTube(
             creds,
             mediaUrl,
@@ -224,32 +241,46 @@ export async function POST(req) {
             youtubeDescription,
             youtubeThumbnailUrl,
             {
-              publishAt: uploadAsPrivate && !body.publish_at_time ? null : scheduleDate,
-              privacyStatus: privacyStatus || 'private',
+              publishAt: scheduleDate,
+              privacyStatus: ytPrivacy,
               tags,
+              categoryId: youtubeCategoryId,
+              madeForKids: youtubeMadeForKids,
+              aiGenerated: youtubeAiGenerated,
             }
           );
 
           if (!ytResult.success) {
             return apiJsonResponse(
-              { error: `YouTube Native Scheduling failed: ${ytResult.error}` },
+              { error: `YouTube scheduling via Anaella failed: ${ytResult.error}` },
               500
             );
           }
 
-          if (ytResult.updatedTokens) {
-            const updated = { ...creds, ...ytResult.updatedTokens };
-            await query(
-              'UPDATE connected_platforms SET credentials = $1 WHERE id = $2',
-              [JSON.stringify(updated), platformRecord.id]
-            );
-          }
-
-          scheduledResults.youtube = {
+          const ytScheduledEntry = {
             ...ytResult,
             platform: 'youtube',
             scheduledOnYouTube: true,
-            privacyStatus: privacyStatus || 'private',
+            privacyStatus: ytPrivacy,
+          };
+
+          const ytPostRes = await query(
+            `INSERT INTO posts (user_id, media_id, caption, platforms, status, scheduled_at, results)
+             VALUES ($1, $2, $3, $4, 'scheduled', $5, $6::jsonb)
+             RETURNING id`,
+            [
+              userId,
+              mediaId,
+              youtubeTitle,
+              ['youtube'],
+              scheduleDate,
+              JSON.stringify({ youtube: ytScheduledEntry }),
+            ]
+          );
+
+          scheduledResults.youtube = {
+            ...ytScheduledEntry,
+            dbPostId: ytPostRes.rows[0].id,
           };
           continue;
         }
@@ -292,7 +323,12 @@ export async function POST(req) {
         platform: single,
         platforms: targetPlatforms,
         scheduledAt: scheduleDate.toISOString(),
-        ...(scheduledResults.youtube?.postId ? { youtubeVideoId: scheduledResults.youtube.postId, youtubeUrl: `https://www.youtube.com/watch?v=${scheduledResults.youtube.postId}` } : {}),
+        ...(scheduledResults.youtube?.anaellaPostId
+          ? { anaellaPostId: scheduledResults.youtube.anaellaPostId }
+          : {}),
+        ...(scheduledResults.youtube?.youtubeUrl
+          ? { youtubeUrl: scheduledResults.youtube.youtubeUrl }
+          : {}),
         results: scheduledResults,
       });
     }
@@ -325,6 +361,9 @@ export async function POST(req) {
             {
               privacyStatus: uploadAsPrivate ? 'private' : (privacyStatus || 'public'),
               tags,
+              categoryId: youtubeCategoryId,
+              madeForKids: youtubeMadeForKids,
+              aiGenerated: youtubeAiGenerated,
             }
           );
           break;
@@ -395,10 +434,10 @@ export async function POST(req) {
         postId: primaryResult?.postId || null,
         error: allSuccess ? null : Object.values(immediateResults).map((r) => r.error).filter(Boolean).join('; '),
         results: immediateResults,
-        ...(immediateResults.youtube?.postId
+        ...(immediateResults.youtube?.anaellaPostId
           ? {
-              youtubeVideoId: immediateResults.youtube.postId,
-              youtubeUrl: `https://www.youtube.com/watch?v=${immediateResults.youtube.postId}`,
+              anaellaPostId: immediateResults.youtube.anaellaPostId,
+              ...(immediateResults.youtube.youtubeUrl ? { youtubeUrl: immediateResults.youtube.youtubeUrl } : {}),
             }
           : {}),
         ...(immediateResults.tiktok?.postId ? { tiktokPostId: immediateResults.tiktok.postId } : {}),

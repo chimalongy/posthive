@@ -62,13 +62,34 @@ export async function POST(req) {
       });
     }
 
+    const body = await req.json();
+
     const {
       platforms: selectedPlatformNames,
       caption,
       media_id,
       scheduled_at,
       youtube_schedule_type,
+      youtube_title,
+      youtube_description,
+      youtube_privacy_status,
+      youtube_tags,
+      youtube_category_id,
+      youtube_made_for_kids,
+      youtube_ai_generated,
+      youtube_thumbnail_url,
     } = body;
+
+    const ytTitle = (youtube_title || caption || 'PostHive Upload').trim().slice(0, 100);
+    const ytDescription = (youtube_description || caption || '').trim();
+    const ytOptions = {
+      privacyStatus: youtube_privacy_status || 'public',
+      tags: youtube_tags || null,
+      categoryId: youtube_category_id || null,
+      ...(typeof youtube_made_for_kids === 'boolean' ? { madeForKids: youtube_made_for_kids } : {}),
+      ...(typeof youtube_ai_generated === 'boolean' ? { aiGenerated: youtube_ai_generated } : {}),
+    };
+    const ytThumb = youtube_thumbnail_url?.trim() || null;
 
     if (!selectedPlatformNames || !Array.isArray(selectedPlatformNames) || selectedPlatformNames.length === 0) {
       return new Response(JSON.stringify({ error: 'No platforms selected' }), {
@@ -101,14 +122,13 @@ export async function POST(req) {
       const initialResults = {};
       const isYouTubeNative =
         selectedPlatformNames.includes('youtube') &&
-        youtube_schedule_type === 'youtube_native';
+        (youtube_schedule_type === 'anaella' || youtube_schedule_type === 'youtube_native');
 
-      // ── Option 1: YouTube Native Scheduling (Upload Now as Private with publishAt) ──
+      // ── Option 1: Anaella Native Scheduling for YouTube ──
       if (isYouTubeNative) {
         // 1. Fetch Media details
         let mediaUrl = null;
         let isVideo = false;
-        let mediaType = 'video/mp4';
 
         if (media_id) {
           const mediaRes = await query(
@@ -118,8 +138,7 @@ export async function POST(req) {
           const mediaData = mediaRes.rows[0];
           if (mediaData) {
             mediaUrl = mediaData.public_url;
-            mediaType = mediaData.file_type;
-            isVideo = mediaType?.startsWith('video/');
+            isVideo = mediaData.file_type?.startsWith('video/');
           }
         }
 
@@ -130,7 +149,7 @@ export async function POST(req) {
           );
         }
 
-        // 2. Fetch YouTube credentials
+        // 2. Fetch YouTube (Anaella) credentials
         const ytRes = await query(
           "SELECT * FROM connected_platforms WHERE user_id = $1 AND platform = 'youtube' AND is_active = TRUE",
           [user.id]
@@ -146,24 +165,16 @@ export async function POST(req) {
         const ytRecord = ytRes.rows[0];
         const ytCreds = ytRecord.credentials;
 
-        // 3. Upload immediately to YouTube with publishAt
-        const ytResult = await postToYouTube(ytCreds, mediaUrl, caption, mediaType, null, {
+        // 3. Schedule immediately in Anaella with `when: scheduleDate.toISOString()`
+        const ytResult = await postToYouTube(ytCreds, mediaUrl, ytTitle, ytDescription, ytThumb, {
+          ...ytOptions,
           publishAt: scheduleDate,
-          privacyStatus: 'private',
         });
 
         if (!ytResult.success) {
           return new Response(
-            JSON.stringify({ error: `YouTube Native Scheduling failed: ${ytResult.error}` }),
+            JSON.stringify({ error: `YouTube scheduling via Anaella failed: ${ytResult.error}` }),
             { status: 400, headers: { 'Content-Type': 'application/json' } }
-          );
-        }
-
-        if (ytResult.updatedTokens) {
-          const updated = { ...ytCreds, ...ytResult.updatedTokens };
-          await query(
-            'UPDATE connected_platforms SET credentials = $1 WHERE id = $2',
-            [JSON.stringify(updated), ytRecord.id]
           );
         }
 
@@ -178,6 +189,20 @@ export async function POST(req) {
       const otherPlatforms = selectedPlatformNames.filter((p) =>
         isYouTubeNative ? p !== 'youtube' : true
       );
+
+      // Persist YouTube metadata for QStash when YouTube is using PostHive Delayed Queue
+      if (selectedPlatformNames.includes('youtube') && !isYouTubeNative) {
+        initialResults._scheduled_meta = {
+          youtubeTitle: ytTitle,
+          youtubeDescription: ytDescription,
+          youtubeThumbnailUrl: ytThumb,
+          privacyStatus: ytOptions.privacyStatus,
+          tags: ytOptions.tags,
+          categoryId: ytOptions.categoryId,
+          madeForKids: ytOptions.madeForKids,
+          aiGenerated: ytOptions.aiGenerated,
+        };
+      }
 
       // Insert the post with status = 'scheduled'
       const postRes = await query(
@@ -217,7 +242,7 @@ export async function POST(req) {
           scheduledAt: scheduleDate.toISOString(),
           messageId: qstashMessageId,
           youtubeNative: isYouTubeNative,
-          youtubeVideoId: initialResults.youtube?.postId || null,
+          anaellaPostId: initialResults.youtube?.anaellaPostId || null,
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
@@ -247,6 +272,13 @@ export async function POST(req) {
       mediaUrl = mediaData.public_url;
       mediaType = mediaData.file_type;
       isVideo = mediaType?.startsWith('video/');
+    }
+
+    if (selectedPlatformNames.includes('youtube') && (!mediaUrl || !isVideo)) {
+      return new Response(
+        JSON.stringify({ error: 'YouTube requires a video file for uploading.' }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      );
     }
 
     // 2. Fetch User's Connected Platforms
@@ -282,7 +314,7 @@ export async function POST(req) {
             result = await postToTwitter(creds, mediaUrl, caption, isVideo);
             break;
           case 'youtube':
-            result = await postToYouTube(creds, mediaUrl, caption, mediaType);
+            result = await postToYouTube(creds, mediaUrl, ytTitle, ytDescription, ytThumb, ytOptions);
             break;
           case 'tiktok':
             result = await postToTikTok(creds, mediaUrl, caption, mediaType);

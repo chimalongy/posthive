@@ -67,7 +67,7 @@ export default function PlatformSelector({ connectedPlatforms, selected, onChang
       {selected.includes('youtube') && (
         <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-700 text-amber-800 dark:text-amber-300 text-sm flex gap-2">
           <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
-          <p>YouTube: Approx. 6 video uploads/day via the API (10,000 daily quota).</p>
+          <p>YouTube (via Anaella): Requires a video file. Publishing runs asynchronously on Anaella.</p>
         </div>
       )}
       {selected.includes('tiktok') && (
