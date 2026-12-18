@@ -148,22 +148,23 @@ export async function POST(req) {
 
       // If other platforms exist, enqueue them to QStash
       if (otherPlatforms.length > 0) {
-        const { qstashClient } = await import('@/lib/qstash');
-        const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
-        const callbackUrl = `${appUrl}/api/post-scheduled`;
+        try {
+          const { qstashClient, getScheduledPostCallbackUrl } = await import('@/lib/qstash');
+          const qstashRes = await qstashClient.publishJSON({
+            url: getScheduledPostCallbackUrl(),
+            body: { postId, userId: user.id },
+            notBefore: Math.floor(scheduleDate.getTime() / 1000),
+          });
 
-        const qstashRes = await qstashClient.publishJSON({
-          url: callbackUrl,
-          body: { postId, userId: user.id },
-          notBefore: Math.floor(scheduleDate.getTime() / 1000),
-        });
-
-        qstashMessageId = qstashRes.messageId;
-
-        await query(
-          'UPDATE posts SET qstash_message_id = $1 WHERE id = $2',
-          [qstashMessageId, postId]
-        );
+          qstashMessageId = qstashRes.messageId;
+          await query('UPDATE posts SET qstash_message_id = $1 WHERE id = $2', [qstashMessageId, postId]);
+        } catch (queueError) {
+          await query(
+            `UPDATE posts SET status = 'failed', results = $1::jsonb WHERE id = $2`,
+            [JSON.stringify({ error: `Failed to enqueue scheduled post: ${queueError.message}` }), postId]
+          );
+          throw queueError;
+        }
       }
 
       return new Response(

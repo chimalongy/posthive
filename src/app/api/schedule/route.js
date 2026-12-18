@@ -20,7 +20,7 @@ export async function GET() {
        LEFT JOIN media_uploads m ON m.id = p.media_id
        WHERE p.user_id = $1
          AND p.scheduled_at IS NOT NULL
-         AND p.status IN ('scheduled', 'cancelled', 'posted', 'failed', 'partial')
+         AND p.status IN ('scheduled', 'processing', 'cancelled', 'posted', 'failed', 'partial')
        ORDER BY p.scheduled_at ASC`,
       [user.id]
     );

@@ -89,7 +89,22 @@ function StatusBanner({ post, now }) {
           <Hourglass className="w-4 h-4 text-yellow-500 shrink-0 animate-pulse" />
           <div>
             <p className="text-xs font-semibold text-yellow-700 dark:text-yellow-300">Pending delivery</p>
-            <p className="text-xs text-yellow-600 dark:text-yellow-400">Scheduled {remaining} ago · processing…</p>
+            <p className="text-xs text-yellow-600 dark:text-yellow-400">
+              {post.qstash_message_id
+                ? `Scheduled ${remaining} ago · waiting for queue delivery…`
+                : 'No queue message recorded; this post may not be queued.'}
+            </p>
+          </div>
+        </div>
+      );
+
+    case 'processing':
+      return (
+        <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-200 dark:border-indigo-800">
+          <Loader2 className="w-4 h-4 text-indigo-500 shrink-0 animate-spin" />
+          <div>
+            <p className="text-xs font-semibold text-indigo-700 dark:text-indigo-300">Publishing</p>
+            <p className="text-xs text-indigo-500 dark:text-indigo-400">The scheduled delivery is being processed.</p>
           </div>
         </div>
       );
@@ -286,7 +301,14 @@ export default function SchedulePage() {
     }
   }, []);
 
-  useEffect(() => { fetchPosts(); }, [fetchPosts]);
+  useEffect(() => {
+    const initialFetchId = setTimeout(fetchPosts, 0);
+    const intervalId = setInterval(fetchPosts, 15_000);
+    return () => {
+      clearTimeout(initialFetchId);
+      clearInterval(intervalId);
+    };
+  }, [fetchPosts]);
 
   // Build day → posts map
   const postsByDay = {};

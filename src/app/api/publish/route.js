@@ -236,10 +236,9 @@ export async function POST(req) {
         const postId = postRes.rows[0].id;
 
         try {
-          const { qstashClient } = await import('@/lib/qstash');
-          const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
+          const { qstashClient, getScheduledPostCallbackUrl } = await import('@/lib/qstash');
           const qstashRes = await qstashClient.publishJSON({
-            url: `${appUrl}/api/post-scheduled`,
+            url: getScheduledPostCallbackUrl(),
             body: { postId, userId },
             notBefore: Math.floor(scheduleDate.getTime() / 1000),
           });
@@ -252,19 +251,32 @@ export async function POST(req) {
           };
         } catch (qstashErr) {
           console.warn('[Publish API] QStash scheduling warning:', qstashErr.message);
-          scheduledResults[targetPlatform] = { scheduled: true, postId };
+          await query(
+            `UPDATE posts SET status = 'failed', results = $1::jsonb WHERE id = $2`,
+            [
+              JSON.stringify({
+                error: `Failed to enqueue scheduled post: ${qstashErr.message}`,
+              }),
+              postId,
+            ]
+          );
+          scheduledResults[targetPlatform] = {
+            scheduled: false,
+            postId,
+            error: qstashErr.message,
+          };
         }
       }
 
       const single = targetPlatforms.length === 1 ? targetPlatforms[0] : null;
       return apiJsonResponse({
         scheduled: true,
-        success: true,
+        success: Object.values(scheduledResults).every((result) => result.scheduled),
         platform: single,
         platforms: targetPlatforms,
         scheduledAt: scheduleDate.toISOString(),
         results: scheduledResults,
-      });
+      }, Object.values(scheduledResults).every((result) => result.scheduled) ? 200 : 502);
     }
 
     // ── Immediate posting path ────────────────────────────────────────────────

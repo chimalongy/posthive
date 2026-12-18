@@ -124,7 +124,6 @@ async function handler(req) {
           const ytDesc = scheduledMeta?.youtubeDescription || post.caption || null;
           const ytThumb = scheduledMeta?.youtubeThumbnailUrl || null;
           result = await postToYouTube(creds, mediaUrl, ytTitle, ytDesc, ytThumb, {
-            publishAt: post.scheduled_at,
             privacyStatus: scheduledMeta?.uploadAsPrivate
               ? 'private'
               : (scheduledMeta?.privacyStatus || 'public'),
