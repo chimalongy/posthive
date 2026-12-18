@@ -39,9 +39,8 @@ function NewPostContent() {
   const [postMode, setPostMode] = useState('now');
   const [scheduledAt, setScheduledAt] = useState('');
   const [scheduledConfirm, setScheduledConfirm] = useState(null);
-  const [youtubeScheduleType, setYoutubeScheduleType] = useState('anaella');
 
-  // YouTube (via Anaella) parameters
+  // YouTube Data API v3 parameters
   const [youtubeTitle, setYoutubeTitle] = useState('');
   const [youtubeDescription, setYoutubeDescription] = useState('');
   const [youtubePrivacyStatus, setYoutubePrivacyStatus] = useState('public');
@@ -107,7 +106,6 @@ function NewPostContent() {
         }),
         ...(postMode === 'schedule' && {
           scheduled_at: new Date(scheduledAt).toISOString(),
-          youtube_schedule_type: youtubeScheduleType,
         }),
       };
 
@@ -123,8 +121,6 @@ function NewPostContent() {
         setScheduledConfirm({
           postId: data.postId,
           scheduledAt: data.scheduledAt,
-          youtubeNative: data.youtubeNative,
-          anaellaPostId: data.anaellaPostId,
         });
       } else {
         setResults(data.results);
@@ -175,20 +171,6 @@ function NewPostContent() {
           </p>
         </div>
 
-        {scheduledConfirm.youtubeNative && (
-          <div className="p-3.5 rounded-xl bg-red-50 dark:bg-red-950/30 border border-red-200 dark:border-red-900/50 text-left text-xs space-y-1.5 w-full">
-            <div className="flex items-center gap-1.5 font-semibold text-red-700 dark:text-red-300">
-              <Check className="w-3.5 h-3.5" />
-              Scheduled on YouTube via Anaella
-            </div>
-            <p className="text-zinc-600 dark:text-zinc-400 leading-relaxed">
-              Your video post has been queued directly in Anaella and will be published to your YouTube channel automatically at the scheduled time.
-            </p>
-            {scheduledConfirm.anaellaPostId && (
-              <p className="font-mono text-[11px] text-zinc-500">Anaella Post ID: {scheduledConfirm.anaellaPostId}</p>
-            )}
-          </div>
-        )}
 
         <p className="text-xs text-zinc-400">You can cancel this from the Schedule page before the scheduled time.</p>
         <div className="flex gap-3 w-full">
@@ -375,7 +357,7 @@ function NewPostContent() {
                   />
                 </div>
 
-                {/* YouTube (via Anaella) Video Parameters */}
+                {/* YouTube Data API v3 Video Parameters */}
                 {selectedPlatforms.includes('youtube') && (
                   <div className="p-4 rounded-xl border border-red-200 dark:border-red-900/40 bg-red-50/30 dark:bg-red-950/10 space-y-3">
                     <div className="flex items-center gap-2">
@@ -383,7 +365,7 @@ function NewPostContent() {
                         <Video className="w-3 h-3" />
                       </div>
                       <span className="text-xs font-semibold text-zinc-900 dark:text-zinc-100">
-                        YouTube Upload Settings (via Anaella)
+                        YouTube Upload Settings
                       </span>
                     </div>
 
@@ -574,60 +556,9 @@ function NewPostContent() {
                             </span>
                           </div>
 
-                          <div className="space-y-2">
-                            {/* Option 1: Anaella Native Scheduling */}
-                            <label
-                              className={`flex items-start gap-2.5 p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
-                                youtubeScheduleType === 'anaella'
-                                  ? 'border-red-500 bg-white dark:bg-zinc-900 shadow-sm text-zinc-900 dark:text-zinc-100'
-                                  : 'border-zinc-200 dark:border-zinc-800 bg-transparent text-zinc-600 dark:text-zinc-400 hover:border-zinc-300 dark:hover:border-zinc-700'
-                              }`}
-                            >
-                              <input
-                                type="radio"
-                                name="youtubeScheduleType"
-                                value="anaella"
-                                checked={youtubeScheduleType === 'anaella'}
-                                onChange={() => setYoutubeScheduleType('anaella')}
-                                className="mt-0.5 text-red-600 focus:ring-red-500"
-                              />
-                              <div className="space-y-0.5">
-                                <div className="flex items-center gap-1.5 font-medium">
-                                  <span>Anaella Native Scheduling</span>
-                                  <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-green-100 dark:bg-green-900/40 text-green-700 dark:text-green-300">
-                                    RECOMMENDED
-                                  </span>
-                                </div>
-                                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                                  Queues the video in Anaella immediately using your scheduled timestamp and publishes it to YouTube automatically when the time arrives.
-                                </p>
-                              </div>
-                            </label>
-
-                            {/* Option 2: PostHive Delayed Queue */}
-                            <label
-                              className={`flex items-start gap-2.5 p-2.5 rounded-xl border text-xs cursor-pointer transition-all ${
-                                youtubeScheduleType === 'posthive'
-                                  ? 'border-red-500 bg-white dark:bg-zinc-900 shadow-sm text-zinc-900 dark:text-zinc-100'
-                                  : 'border-zinc-200 dark:border-zinc-800 bg-transparent text-zinc-600 dark:text-zinc-400 hover:border-zinc-300 dark:hover:border-zinc-700'
-                              }`}
-                            >
-                              <input
-                                type="radio"
-                                name="youtubeScheduleType"
-                                value="posthive"
-                                checked={youtubeScheduleType === 'posthive'}
-                                onChange={() => setYoutubeScheduleType('posthive')}
-                                className="mt-0.5 text-red-600 focus:ring-red-500"
-                              />
-                              <div className="space-y-0.5">
-                                <p className="font-medium">PostHive Delayed Queue</p>
-                                <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                                  Post stays in PostHive storage. PostHive only calls Anaella when the scheduled time arrives.
-                                </p>
-                              </div>
-                            </label>
-                          </div>
+                          <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
+                            PostHive will upload this video through YouTube Data API v3 at the scheduled time.
+                          </p>
                         </div>
                       )}
                     </div>

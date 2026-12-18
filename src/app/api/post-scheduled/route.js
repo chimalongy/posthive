@@ -119,26 +119,12 @@ async function handler(req) {
           result = await postToTwitter(creds, mediaUrl, post.caption, isVideo);
           break;
         case 'youtube': {
-          // If video was already uploaded/scheduled in Anaella, skip re-uploading
-          if (post.results?.youtube?.scheduledOnYouTube) {
-            results.push({
-              platform: 'youtube',
-              success: true,
-              postId: post.results.youtube.postId,
-              anaellaPostId: post.results.youtube.anaellaPostId || post.results.youtube.postId,
-              youtubeUrl: post.results.youtube.youtubeUrl || null,
-              scheduledOnYouTube: true,
-              scheduledAt: post.results.youtube.scheduledAt || null,
-              note: 'Video was scheduled directly in Anaella',
-            });
-            continue;
-          }
-
           // Use YouTube-specific params from _scheduled_meta if available
           const ytTitle = scheduledMeta?.youtubeTitle || post.caption;
           const ytDesc = scheduledMeta?.youtubeDescription || post.caption || null;
           const ytThumb = scheduledMeta?.youtubeThumbnailUrl || null;
           result = await postToYouTube(creds, mediaUrl, ytTitle, ytDesc, ytThumb, {
+            publishAt: post.scheduled_at,
             privacyStatus: scheduledMeta?.uploadAsPrivate
               ? 'private'
               : (scheduledMeta?.privacyStatus || 'public'),

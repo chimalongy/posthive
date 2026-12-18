@@ -1,14 +1,11 @@
 /**
- * PostHive — YouTube Poster via Anaella API
- * Documentation: https://api.anaella.com/swagger (POST /v1/posts)
+ * PostHive — YouTube poster using the YouTube Data API v3.
  */
-
-import { createAnaellaPost } from '@/lib/anaella';
 
 const VALID_PRIVACY_STATUSES = new Set(['public', 'unlisted', 'private']);
 
 /**
- * Normalize tags input (array or comma-separated string) into Anaella's string[] format.
+ * Normalize tags input (array or comma-separated string).
  *
  * @param {string[]|string|null|undefined} tags
  * @returns {string[]}
@@ -29,18 +26,19 @@ function normalizeTags(tags) {
 }
 
 /**
- * Upload and publish (or schedule) a video to YouTube via Anaella.
+ * Upload and publish (or schedule) a video through YouTube Data API v3.
  *
  * @param {object} credentials - Stored platform credentials from connected_platforms
- * @param {string} credentials.anaellaApiKey - User's Anaella API key (ana_...)
- * @param {string} credentials.channelId - Connected YouTube channel ID in Anaella
+ * @param {string} credentials.accessToken - Google OAuth access token
+ * @param {string} credentials.refreshToken - Google OAuth refresh token
+ * @param {string} credentials.channelId - Connected YouTube channel ID
  * @param {string|null} mediaUrl - Publicly accessible video URL
  * @param {string} titleOrCaption - Video title (max 100 chars) or fallback caption
  * @param {string|null|object} [description] - Video description (or options object for legacy callers)
  * @param {string|null|object} [thumbnailUrl] - Public HTTPS JPEG/PNG thumbnail URL (or options object)
- * @param {object} [options] - Additional YouTube/Anaella upload parameters
- * @param {string|Date|null} [options.publishAt] - ISO-8601 timestamp or Date to schedule in Anaella
- * @param {string|null} [options.when] - Explicit Anaella `when` value ("now", "draft", or ISO-8601)
+ * @param {object} [options] - Additional YouTube Data API upload parameters
+ * @param {string|Date|null} [options.publishAt] - ISO-8601 timestamp or Date to schedule
+ * @param {string|null} [options.when] - Optional ISO-8601 publication time
  * @param {'public'|'unlisted'|'private'} [options.privacyStatus]
  * @param {string[]|string} [options.tags]
  * @param {string} [options.categoryId]
@@ -49,7 +47,6 @@ function normalizeTags(tags) {
  * @returns {Promise<{
  *   success: boolean,
  *   postId?: string,
- *   anaellaPostId?: string,
  *   youtubeUrl?: string|null,
  *   status?: string,
  *   privacyStatus?: string,
@@ -67,148 +64,164 @@ export async function postToYouTube(
   thumbnailUrl = null,
   options = {}
 ) {
-  const { anaellaApiKey, channelId } = credentials || {};
+  const opts =
+    typeof description === 'object' && description !== null && !Array.isArray(description)
+      ? description
+      : typeof thumbnailUrl === 'object' && thumbnailUrl !== null && !Array.isArray(thumbnailUrl)
+        ? thumbnailUrl
+        : options || {};
 
-  if (!anaellaApiKey || !channelId) {
-    return {
-      success: false,
-      error:
-        'Missing Anaella API Key or YouTube Channel ID. Please reconnect your YouTube account in Platforms.',
-    };
+  const resolvedDescription =
+    typeof description === 'string' && !description.includes('/')
+      ? description
+      : '';
+  const resolvedThumbnail =
+    typeof thumbnailUrl === 'string' ? thumbnailUrl : null;
+
+  if (!credentials?.refreshToken && !credentials?.accessToken) {
+    return { success: false, error: 'Missing YouTube OAuth credentials. Please reconnect YouTube.' };
   }
-
   if (!mediaUrl) {
-    return {
-      success: false,
-      error: 'YouTube requires a video file URL. Text-only or image-only posts are not supported.',
-    };
+    return { success: false, error: 'YouTube requires a video file URL.' };
   }
 
-  // Flexible argument handling for legacy positional signatures
-  let opts = options || {};
-  let resolvedDescription = description;
-  let resolvedThumbnail = thumbnailUrl;
-
-  if (typeof description === 'object' && description !== null && !Array.isArray(description)) {
-    opts = description;
-    resolvedDescription = null;
-    resolvedThumbnail = null;
-  } else if (typeof thumbnailUrl === 'object' && thumbnailUrl !== null && !Array.isArray(thumbnailUrl)) {
-    opts = thumbnailUrl;
-    resolvedThumbnail = null;
-  }
-
-  // Handle callers that pass MIME type as 4th argument (e.g. 'video/mp4')
-  if (
-    typeof resolvedDescription === 'string' &&
-    (resolvedDescription.includes('/') || resolvedDescription === 'video/mp4')
-  ) {
-    resolvedDescription = null;
-  }
-
-  const {
-    publishAt = null,
-    when = null,
-    privacyStatus = null,
-    tags = null,
-    categoryId = null,
-    madeForKids = undefined,
-    aiGenerated = undefined,
-  } = opts;
-
-  const rawPrivacy = String(privacyStatus || 'public').toLowerCase().trim();
+  const rawPrivacy = String(opts.privacyStatus || 'public').toLowerCase().trim();
   const finalPrivacy = VALID_PRIVACY_STATUSES.has(rawPrivacy) ? rawPrivacy : 'public';
-
-  let whenValue = when || 'now';
-  let scheduledIso = null;
-
-  if (!when && publishAt) {
-    const pubDate = new Date(publishAt);
-    if (isNaN(pubDate.getTime())) {
-      return {
-        success: false,
-        error: 'Invalid scheduled publishAt date for YouTube.',
-      };
-    }
-    scheduledIso = pubDate.toISOString();
-    whenValue = scheduledIso;
-  } else if (when && when !== 'now' && when !== 'draft') {
-    const pubDate = new Date(when);
-    if (!isNaN(pubDate.getTime())) {
-      scheduledIso = pubDate.toISOString();
-      whenValue = scheduledIso;
-    }
+  let publishAt = opts.publishAt || opts.when || null;
+  if (publishAt) {
+    const date = new Date(publishAt);
+    if (isNaN(date.getTime())) return { success: false, error: 'Invalid YouTube publishAt date.' };
+    publishAt = date.toISOString();
   }
-
-  const snippetTitle = (titleOrCaption || 'PostHive Upload').trim().slice(0, 100);
-  const snippetDescription = (
-    typeof resolvedDescription === 'string' && resolvedDescription.trim()
-      ? resolvedDescription
-      : titleOrCaption || ''
-  ).trim();
-
-  const resolvedTags = normalizeTags(tags);
-
-  const youtubeSettings = {
-    title: snippetTitle,
-    privacyStatus: finalPrivacy,
-    ...(resolvedTags.length > 0 ? { tags: resolvedTags } : {}),
-    ...(categoryId ? { categoryId: String(categoryId).trim() } : {}),
-    ...(typeof madeForKids === 'boolean' ? { madeForKids } : {}),
-    ...(typeof aiGenerated === 'boolean' ? { aiGenerated } : {}),
-    ...(resolvedThumbnail ? { thumbnailUrl: String(resolvedThumbnail).trim() } : {}),
-  };
-
-  const payload = {
-    channels: [channelId],
-    when: whenValue,
-    text: snippetDescription,
-    media: [{ url: mediaUrl }],
-    settings: {
-      [channelId]: {
-        youtube: youtubeSettings,
-      },
-    },
-  };
 
   try {
-    console.log(
-      `[YouTube via Anaella] Creating post for channel ${channelId} (when: ${whenValue}, privacy: ${finalPrivacy})...`
-    );
-
-    const data = await createAnaellaPost(anaellaApiKey, payload);
-    const channelResult =
-      data?.channels?.find((c) => c.accountId === channelId) || data?.channels?.[0] || null;
-
-    if (channelResult?.status === 'failed' || channelResult?.failureReason) {
-      return {
-        success: false,
-        anaellaPostId: data?.id || null,
-        error: channelResult?.failureReason || 'Anaella failed to publish the video to YouTube.',
+    let accessToken = credentials.accessToken;
+    if (
+      (!accessToken || Number(credentials.tokenExpiresAt || 0) <= Date.now() + 60_000) &&
+      credentials.refreshToken
+    ) {
+      const refreshRes = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: credentials.clientId,
+          client_secret: credentials.clientSecret,
+          refresh_token: credentials.refreshToken,
+          grant_type: 'refresh_token',
+        }),
+      });
+      const refreshData = await refreshRes.json();
+      if (!refreshRes.ok || !refreshData.access_token) {
+        throw new Error(refreshData.error_description || 'Failed to refresh YouTube access token');
+      }
+      accessToken = refreshData.access_token;
+      credentials = {
+        ...credentials,
+        accessToken,
+        tokenExpiresAt: Date.now() + (Number(refreshData.expires_in || 3600) * 1000),
       };
     }
+    if (!accessToken) throw new Error('Missing YouTube access token');
 
-    const isScheduled = Boolean(scheduledIso) || channelResult?.status === 'scheduled';
+    const mediaRes = await fetch(mediaUrl);
+    if (!mediaRes.ok) throw new Error(`Failed to download video: HTTP ${mediaRes.status}`);
+    const contentType = mediaRes.headers.get('content-type')?.split(';')[0] || 'video/mp4';
+    if (!contentType.startsWith('video/')) {
+      throw new Error(`YouTube media must be a video, received ${contentType}`);
+    }
+    const videoBuffer = Buffer.from(await mediaRes.arrayBuffer());
+
+    const snippet = {
+      title: (titleOrCaption || 'PostHive Upload').trim().slice(0, 100),
+      description: (resolvedDescription || titleOrCaption || '').trim(),
+      ...(normalizeTags(opts.tags).length ? { tags: normalizeTags(opts.tags) } : {}),
+      ...(opts.categoryId ? { categoryId: String(opts.categoryId).trim() } : {}),
+    };
+
+    // YouTube requires scheduled uploads to remain private until publishAt.
+    const privacyStatus = publishAt ? 'private' : finalPrivacy;
+    const status = {
+      privacyStatus,
+      ...(publishAt ? { publishAt } : {}),
+      ...(typeof opts.madeForKids === 'boolean' ? { selfDeclaredMadeForKids: opts.madeForKids } : {}),
+      ...(typeof opts.aiGenerated === 'boolean' ? { selfDeclaredContainsSyntheticMedia: opts.aiGenerated } : {}),
+    };
+
+    const initiateRes = await fetch(
+      'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+          'X-Upload-Content-Type': contentType,
+          'X-Upload-Content-Length': String(videoBuffer.length),
+        },
+        body: JSON.stringify({ snippet, status }),
+      }
+    );
+    if (!initiateRes.ok) {
+      const errorBody = await initiateRes.text();
+      throw new Error(`YouTube resumable upload failed (${initiateRes.status}): ${errorBody}`);
+    }
+
+    const uploadUrl = initiateRes.headers.get('location');
+    if (!uploadUrl) throw new Error('YouTube upload did not return a resumable upload URL');
+
+    const uploadRes = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': contentType,
+        'Content-Length': String(videoBuffer.length),
+      },
+      body: videoBuffer,
+      duplex: 'half',
+    });
+    const uploadData = await uploadRes.json();
+    if (!uploadRes.ok) {
+      throw new Error(uploadData.error?.message || `YouTube video upload failed (${uploadRes.status})`);
+    }
+
+    if (resolvedThumbnail) {
+      try {
+        const thumbnailRes = await fetch(resolvedThumbnail);
+        if (thumbnailRes.ok) {
+          const thumbnailType = thumbnailRes.headers.get('content-type')?.split(';')[0] || 'image/jpeg';
+          await fetch(
+            `https://www.googleapis.com/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(uploadData.id)}`,
+            {
+              method: 'POST',
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+                'Content-Type': thumbnailType,
+              },
+              body: Buffer.from(await thumbnailRes.arrayBuffer()),
+            }
+          );
+        }
+      } catch (thumbnailError) {
+        console.warn('[YouTube] Thumbnail upload failed:', thumbnailError.message);
+      }
+    }
 
     return {
       success: true,
-      postId: data.id,
-      anaellaPostId: data.id,
-      channelId,
-      youtubeUrl: channelResult?.url || null,
-      status: channelResult?.status || data.status,
-      privacyStatus: finalPrivacy,
-      scheduledOnYouTube: isScheduled,
-      scheduledAt: data.scheduledAt || scheduledIso,
-      note: isScheduled
-        ? 'Scheduled via Anaella. It will be published automatically at the scheduled time.'
-        : 'Submitted to YouTube via Anaella. Video processing/publishing runs asynchronously.',
+      postId: uploadData.id,
+      youtubeVideoId: uploadData.id,
+      youtubeUrl: `https://www.youtube.com/watch?v=${uploadData.id}`,
+      status: publishAt ? 'scheduled' : 'uploaded',
+      privacyStatus,
+      scheduledAt: publishAt,
+      scheduledOnYouTube: Boolean(publishAt),
+      updatedTokens: {
+        accessToken: credentials.accessToken,
+        refreshToken: credentials.refreshToken,
+        tokenExpiresAt: credentials.tokenExpiresAt,
+      },
     };
-  } catch (err) {
-    console.error('[YouTube via Anaella] Post error:', err);
-    return {
-      success: false,
-      error: err.message || 'Failed to upload to YouTube via Anaella',
-    };
+  } catch (error) {
+    console.error('[YouTube Data API] Upload error:', error);
+    return { success: false, error: error.message || 'Failed to upload video to YouTube' };
   }
 }

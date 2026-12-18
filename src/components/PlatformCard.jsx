@@ -88,7 +88,7 @@ export default function PlatformCard({ platform, connected, details, onConnect, 
                     : details?.credentials?.channelName
                     ? `@${details.credentials.channelName}`
                     : platform === 'youtube'
-                    ? 'via Anaella'
+                    ? 'YouTube Data API v3'
                     : 'via Buffer'}
                 </span>
               )}

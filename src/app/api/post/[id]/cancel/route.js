@@ -1,7 +1,6 @@
 import { query } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
 import { qstashClient } from '@/lib/qstash';
-import { deleteAnaellaPost } from '@/lib/anaella';
 
 /**
  * DELETE /api/post/[id]/cancel
@@ -52,24 +51,6 @@ export async function DELETE(request, { params }) {
         // If QStash says the message doesn't exist (already delivered / expired),
         // we still want to mark the post cancelled in our DB.
         console.warn(`[cancel] QStash cancel warning for message ${post.qstash_message_id}:`, qErr.message);
-      }
-    }
-
-    // 2b. Cancel the scheduled post in Anaella if it was scheduled natively for YouTube
-    const anaellaPostId = post.results?.youtube?.anaellaPostId;
-    if (anaellaPostId) {
-      try {
-        const ytRes = await query(
-          "SELECT credentials FROM connected_platforms WHERE user_id = $1 AND platform = 'youtube'",
-          [user.id]
-        );
-        const anaellaApiKey = ytRes.rows[0]?.credentials?.anaellaApiKey;
-        if (anaellaApiKey) {
-          await deleteAnaellaPost(anaellaApiKey, anaellaPostId);
-          console.log(`[cancel] Anaella post ${anaellaPostId} cancelled for post ${id}`);
-        }
-      } catch (aErr) {
-        console.warn(`[cancel] Anaella cancel warning for post ${anaellaPostId}:`, aErr.message);
       }
     }
 

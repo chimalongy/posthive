@@ -44,27 +44,23 @@ const platformConfig = {
   },
 
   youtube: {
-    name: 'YouTube (via Anaella)',
+    name: 'YouTube',
     fields: [
       {
-        key: 'anaellaApiKey',
-        label: 'Anaella API Key',
-        type: 'password',
-        help: 'https://anaella.com',
+        key: 'clientId',
+        label: 'Google OAuth 2.0 Client ID',
+        type: 'text',
+        help: 'https://console.cloud.google.com/apis/credentials',
       },
       {
-        key: 'channelId',
-        label: 'YouTube Channel ID (Optional — auto-detected if empty)',
-        type: 'text',
-        optional: true,
-        help: 'https://api.anaella.com/swagger',
+        key: 'clientSecret',
+        label: 'Google OAuth 2.0 Client Secret',
+        type: 'password',
+        help: 'https://console.cloud.google.com/apis/credentials',
       },
     ],
     warning:
-      'PostHive uploads to YouTube through the Anaella API (anaella.com). ' +
-      'Generate an API Key (ana_...) in your Anaella workspace (Settings → API keys) and paste it here. ' +
-      'If a YouTube channel is already linked in your Anaella workspace, PostHive will detect it automatically; ' +
-      'otherwise you will be redirected to Anaella to authorize your YouTube channel.',
+      'PostHive uploads through the YouTube Data API v3. Create an OAuth 2.0 Web Client in Google Cloud, enable the YouTube Data API v3, and add your PostHive callback URL as an authorized redirect URI. You will then authorize the associated YouTube channel.',
   },
 
   tiktok: {
@@ -193,6 +189,7 @@ export default function CredentialModal({ platform, onSave, onClose }) {
   const needsOAuth =
     platform === 'facebook' ||
     platform === 'twitter' ||
+    platform === 'youtube' ||
     platform === 'mastodon';
 
   return (

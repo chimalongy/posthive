@@ -65,25 +65,25 @@ const guides = {
     ],
   },
   youtube: {
-    name: 'YouTube (via Anaella)',
+    name: 'YouTube',
     steps: [
       {
-        title: 'Create or Sign In to an Anaella Workspace',
-        desc: 'Go to anaella.com and sign in to your workspace.',
-        link: 'https://anaella.com',
+        title: 'Create a Google Cloud OAuth Client',
+        desc: 'In Google Cloud Console, create an OAuth 2.0 Web application client.',
+        link: 'https://console.cloud.google.com/apis/credentials',
       },
       {
-        title: 'Generate an Anaella API Key',
-        desc: 'In Anaella, go to Settings → API keys and create a new API key (starts with ana_...).',
-        link: 'https://anaella.com',
+        title: 'Enable YouTube Data API v3',
+        desc: 'Enable the YouTube Data API v3 for the same Google Cloud project.',
+        link: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com',
       },
       {
-        title: 'Connect Your YouTube Channel',
-        desc: 'Link your YouTube channel in Anaella (or skip this step and let PostHive redirect you to Anaella’s hosted YouTube connect screen automatically).',
+        title: 'Add the PostHive OAuth Redirect URI',
+        desc: 'Add https://your-domain.com/api/youtube/callback as an authorized redirect URI.',
       },
       {
-        title: 'Paste Your Anaella API Key in PostHive',
-        desc: 'Click "Connect" on the YouTube card in PostHive, paste your Anaella API Key (and optional Channel ID if you have multiple channels), and click Save.',
+        title: 'Authorize Your YouTube Channel',
+        desc: 'Paste the OAuth Client ID and Client Secret into PostHive, then complete Google authorization.',
       },
     ],
   },

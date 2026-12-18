@@ -52,6 +52,8 @@ CREATE TABLE IF NOT EXISTS public.posts (
   platforms TEXT[] NOT NULL,
   status TEXT DEFAULT 'pending', -- 'pending', 'posted', 'partial', 'failed'
   results JSONB DEFAULT '{}'::jsonb,
+  scheduled_at TIMESTAMP WITH TIME ZONE,
+  qstash_message_id TEXT,
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
@@ -65,3 +67,7 @@ CREATE TABLE IF NOT EXISTS public.api_keys (
   created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
   last_used TIMESTAMP WITH TIME ZONE
 );
+
+-- Upgrade existing installations
+ALTER TABLE public.posts ADD COLUMN IF NOT EXISTS scheduled_at TIMESTAMP WITH TIME ZONE;
+ALTER TABLE public.posts ADD COLUMN IF NOT EXISTS qstash_message_id TEXT;

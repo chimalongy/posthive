@@ -133,7 +133,7 @@ Each platform requires specific API credentials. See the in-app CredentialModal 
 |----------|---------------------|
 | Facebook | App ID, App Secret, Page Access Token, Page ID |
 | Instagram | IG Business Account ID, Facebook Page Access Token, Facebook Page ID |
-| YouTube | Anaella API Key, Channel ID (auto-detected) |
+| YouTube | Google OAuth 2.0 Client ID, Client Secret |
 | TikTok | Client Key, Client Secret, Access Token, Refresh Token |
 | Twitter/X | API Key, API Key Secret, Access Token, Access Token Secret |
 

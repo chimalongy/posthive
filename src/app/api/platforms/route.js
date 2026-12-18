@@ -1,10 +1,6 @@
 import { query } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
 import { findTikTokChannel } from '@/lib/buffer';
-import {
-  findAnaellaYouTubeChannel,
-  createAnaellaConnectSession,
-} from '@/lib/anaella';
 
 const SAFE_CREDENTIAL_FIELDS = new Set([
   'appId',
@@ -74,7 +70,7 @@ export async function POST(request) {
       trimmedCredentials[key] = typeof value === 'string' ? value.trim() : value;
     }
 
-    // For YouTube (via Anaella), verify/connect first before writing active credentials
+    // YouTube credentials are written only after the OAuth flow creates an active connection.
     if (platform !== 'youtube') {
       await query(
         `INSERT INTO connected_platforms (user_id, platform, credentials, is_active, connected_at)
@@ -130,98 +126,24 @@ export async function POST(request) {
     }
 
     if (platform === 'youtube') {
-      const { anaellaApiKey, channelId, syncFromAnaella } = trimmedCredentials;
-      let resolvedApiKey = anaellaApiKey;
-
-      // Support post-OAuth return sync using the previously stored Anaella API key
-      if (!resolvedApiKey && syncFromAnaella) {
-        const existingRes = await query(
-          "SELECT credentials FROM connected_platforms WHERE user_id = $1 AND platform = 'youtube'",
-          [userId]
-        );
-        resolvedApiKey = existingRes.rows[0]?.credentials?.anaellaApiKey || '';
-      }
-
-      if (!resolvedApiKey) {
+      const { clientId, clientSecret } = trimmedCredentials;
+      if (!clientId || !clientSecret) {
         return Response.json(
-          { error: 'Anaella API Key is required to connect YouTube' },
+          { error: 'Google OAuth Client ID and Client Secret are required for YouTube' },
           { status: 400 }
         );
       }
 
-      try {
-        const channel = await findAnaellaYouTubeChannel(resolvedApiKey, channelId || null);
+      await query(
+        `INSERT INTO connected_platforms (user_id, platform, credentials, is_active, connected_at)
+         VALUES ($1, 'youtube', $2::jsonb, false, NOW())
+         ON CONFLICT (user_id, platform)
+         DO UPDATE SET credentials = EXCLUDED.credentials, is_active = false, connected_at = NOW()`,
+        [userId, JSON.stringify({ clientId, clientSecret, service: 'youtube-data-api-v3' })]
+      );
 
-        const updatedCredentials = {
-          anaellaApiKey: resolvedApiKey,
-          channelId: channel.id,
-          channelName: channel.name || channel.handle || 'YouTube',
-          channelHandle: channel.handle || null,
-          channelUrl: channel.url || null,
-          channelAvatar: channel.imageUrl || null,
-          service: 'anaella',
-        };
-
-        await query(
-          `INSERT INTO connected_platforms (user_id, platform, credentials, is_active, connected_at)
-           VALUES ($1, $2, $3::jsonb, true, NOW())
-           ON CONFLICT (user_id, platform)
-           DO UPDATE SET credentials = EXCLUDED.credentials, is_active = true, connected_at = NOW()`,
-          [userId, 'youtube', JSON.stringify(updatedCredentials)]
-        );
-
-        return Response.json({
-          success: true,
-          channel: {
-            id: channel.id,
-            name: updatedCredentials.channelName,
-            handle: updatedCredentials.channelHandle,
-            url: updatedCredentials.channelUrl,
-          },
-        });
-      } catch (err) {
-        if (err.code === 'CHANNEL_NOT_FOUND' || err.code === 'NEEDS_RECONNECT') {
-          // Persist the Anaella API key temporarily so the return callback can finish linking
-          await query(
-            `INSERT INTO connected_platforms (user_id, platform, credentials, is_active, connected_at)
-             VALUES ($1, $2, $3::jsonb, false, NOW())
-             ON CONFLICT (user_id, platform)
-             DO UPDATE SET credentials = EXCLUDED.credentials, is_active = false, connected_at = NOW()`,
-            [
-              userId,
-              'youtube',
-              JSON.stringify({
-                anaellaApiKey: resolvedApiKey,
-                ...(channelId ? { channelId } : {}),
-                service: 'anaella',
-              }),
-            ]
-          );
-
-          try {
-            const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000').replace(/\/$/, '');
-            const returnUrl = `${appUrl}/dashboard/platforms?anaella_youtube=1`;
-            const session = await createAnaellaConnectSession(resolvedApiKey, {
-              returnUrl,
-              channelId: err.channel?.id || null,
-              appName: 'PostHive',
-            });
-            return Response.json({ success: true, redirectUrl: session.url });
-          } catch (sessionErr) {
-            console.error('Failed to create Anaella connect session:', sessionErr);
-            return Response.json(
-              { error: err.message || sessionErr.message || 'Failed to start YouTube connection in Anaella' },
-              { status: 400 }
-            );
-          }
-        }
-
-        console.error('Failed to verify YouTube via Anaella:', err);
-        return Response.json(
-          { error: err.message || 'Failed to connect YouTube via Anaella API' },
-          { status: 400 }
-        );
-      }
+      const redirectUrl = `/api/youtube/authorize?clientId=${encodeURIComponent(clientId)}`;
+      return Response.json({ success: true, redirectUrl });
     }
 
     if (platform === 'twitter') {

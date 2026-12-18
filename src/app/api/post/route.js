@@ -69,7 +69,6 @@ export async function POST(req) {
       caption,
       media_id,
       scheduled_at,
-      youtube_schedule_type,
       youtube_title,
       youtube_description,
       youtube_privacy_status,
@@ -120,78 +119,10 @@ export async function POST(req) {
       }
 
       const initialResults = {};
-      const isYouTubeNative =
-        selectedPlatformNames.includes('youtube') &&
-        (youtube_schedule_type === 'anaella' || youtube_schedule_type === 'youtube_native');
+      const otherPlatforms = [...selectedPlatformNames];
 
-      // ── Option 1: Anaella Native Scheduling for YouTube ──
-      if (isYouTubeNative) {
-        // 1. Fetch Media details
-        let mediaUrl = null;
-        let isVideo = false;
-
-        if (media_id) {
-          const mediaRes = await query(
-            'SELECT * FROM media_uploads WHERE id = $1 AND user_id = $2',
-            [media_id, user.id]
-          );
-          const mediaData = mediaRes.rows[0];
-          if (mediaData) {
-            mediaUrl = mediaData.public_url;
-            isVideo = mediaData.file_type?.startsWith('video/');
-          }
-        }
-
-        if (!mediaUrl || !isVideo) {
-          return new Response(
-            JSON.stringify({ error: 'YouTube requires a video file for uploading.' }),
-            { status: 400, headers: { 'Content-Type': 'application/json' } }
-          );
-        }
-
-        // 2. Fetch YouTube (Anaella) credentials
-        const ytRes = await query(
-          "SELECT * FROM connected_platforms WHERE user_id = $1 AND platform = 'youtube' AND is_active = TRUE",
-          [user.id]
-        );
-
-        if (ytRes.rows.length === 0) {
-          return new Response(
-            JSON.stringify({ error: 'YouTube account is not connected or is inactive.' }),
-            { status: 400, headers: { 'Content-Type': 'application/json' } }
-          );
-        }
-
-        const ytRecord = ytRes.rows[0];
-        const ytCreds = ytRecord.credentials;
-
-        // 3. Schedule immediately in Anaella with `when: scheduleDate.toISOString()`
-        const ytResult = await postToYouTube(ytCreds, mediaUrl, ytTitle, ytDescription, ytThumb, {
-          ...ytOptions,
-          publishAt: scheduleDate,
-        });
-
-        if (!ytResult.success) {
-          return new Response(
-            JSON.stringify({ error: `YouTube scheduling via Anaella failed: ${ytResult.error}` }),
-            { status: 400, headers: { 'Content-Type': 'application/json' } }
-          );
-        }
-
-        initialResults.youtube = {
-          ...ytResult,
-          platform: 'youtube',
-          scheduledOnYouTube: true,
-        };
-      }
-
-      // Check if there are other platforms that still need PostHive/QStash scheduling
-      const otherPlatforms = selectedPlatformNames.filter((p) =>
-        isYouTubeNative ? p !== 'youtube' : true
-      );
-
-      // Persist YouTube metadata for QStash when YouTube is using PostHive Delayed Queue
-      if (selectedPlatformNames.includes('youtube') && !isYouTubeNative) {
+      // Persist YouTube metadata for the QStash delayed queue.
+      if (selectedPlatformNames.includes('youtube')) {
         initialResults._scheduled_meta = {
           youtubeTitle: ytTitle,
           youtubeDescription: ytDescription,
@@ -241,8 +172,6 @@ export async function POST(req) {
           postId,
           scheduledAt: scheduleDate.toISOString(),
           messageId: qstashMessageId,
-          youtubeNative: isYouTubeNative,
-          anaellaPostId: initialResults.youtube?.anaellaPostId || null,
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );

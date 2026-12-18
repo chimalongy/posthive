@@ -26,7 +26,7 @@ export default function ApisPage() {
   const [playgroundCaption, setPlaygroundCaption] = useState('Hello world from the PostHive API! 🚀');
   const [playgroundMediaUrl, setPlaygroundMediaUrl] = useState('https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=800');
   
-  // YouTube specific playground states (via Anaella)
+  // YouTube-specific playground states
   const [playgroundYoutubeTitle, setPlaygroundYoutubeTitle] = useState('My Amazing Video Tutorial');
   const [playgroundYoutubeDescription, setPlaygroundYoutubeDescription] = useState('Learn how to use PostHive in under 5 minutes with our automated API publishing integrations!');
   const [playgroundYoutubeThumbnailUrl, setPlaygroundYoutubeThumbnailUrl] = useState('');

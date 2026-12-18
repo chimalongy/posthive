@@ -29,52 +29,6 @@ function PlatformsContent() {
   useEffect(() => {
     const success = searchParams.get('success');
     const error = searchParams.get('error');
-    const anaellaYoutube = searchParams.get('anaella_youtube');
-
-    if (anaellaYoutube) {
-      const status = searchParams.get('status');
-      const code = searchParams.get('code');
-      const channelId = searchParams.get('channelId') || '';
-
-      if (status === 'error') {
-        setToast({
-          type: 'error',
-          message: code ? `YouTube connection failed: ${code}` : 'YouTube connection was cancelled or failed.',
-        });
-        setTimeout(() => {
-          setToast(null);
-          router.replace('/dashboard/platforms');
-        }, 5000);
-        return;
-      }
-
-      fetch('/api/platforms', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          platform: 'youtube',
-          credentials: { syncFromAnaella: true, channelId },
-        }),
-      })
-        .then(async (res) => {
-          const data = await res.json();
-          if (!res.ok) throw new Error(data.error || 'Failed to finalize YouTube connection');
-          await fetchPlatforms();
-          setToast({ type: 'success', message: 'YouTube connected via Anaella!' });
-          setTimeout(() => {
-            setToast(null);
-            router.replace('/dashboard/platforms');
-          }, 3000);
-        })
-        .catch((err) => {
-          setToast({ type: 'error', message: err.message || 'Failed to verify YouTube channel' });
-          setTimeout(() => {
-            setToast(null);
-            router.replace('/dashboard/platforms');
-          }, 5000);
-        });
-      return;
-    }
 
     if (success) {
       setToast({ type: 'success', message: success });
