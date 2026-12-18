@@ -9,6 +9,36 @@ import { query } from '@/lib/db';
 import { authenticateApiKey, apiJsonResponse } from '@/lib/apiKeyAuth';
 
 const supportedPlatforms = ['facebook', 'instagram', 'twitter', 'youtube', 'tiktok', 'bluesky', 'mastodon'];
+const scheduledApiRequestFields = new Set([
+  'platform',
+  'platforms',
+  'caption',
+  'mediaUrl',
+  'media_url',
+  'scheduled_at',
+  'scheduledAt',
+  'tags',
+  'channel_tags',
+  'channelTags',
+  'privacy_status',
+  'privacyStatus',
+  'upload_as_private',
+  'youtube_upload_private',
+  'post_title',
+  'postTitle',
+  'title',
+  'description',
+  'thumbnail_url',
+  'thumbnailUrl',
+  'category_id',
+  'categoryId',
+  'made_for_kids',
+  'madeForKids',
+  'ai_generated',
+  'aiGenerated',
+  'youtube_schedule_type',
+  'youtube_schedule',
+]);
 
 /**
  * Resolve media type from a URL (HEAD request with extension fallback).
@@ -97,6 +127,9 @@ export async function POST(req) {
 
     // 2. Parse body
     const body = await req.json();
+    const apiRequest = Object.fromEntries(
+      Object.entries(body).filter(([key]) => scheduledApiRequestFields.has(key))
+    );
     const scheduled_at = body.scheduled_at || body.scheduledAt || null;
 
     // Accept array `platforms` or singular `platform`
@@ -126,7 +159,13 @@ export async function POST(req) {
 
     // YouTube-specific Data API parameters
     const youtubeTitle = (body.post_title || body.postTitle || body.title || caption).slice(0, 100);
-    const youtubeDescription = body.description || caption;
+    const youtubeDescriptionInput = body.description || '';
+    const youtubeDescriptionSource = youtubeDescriptionInput
+      ? 'description'
+      : caption
+        ? 'caption'
+        : 'title';
+    const youtubeDescription = youtubeDescriptionInput || caption || youtubeTitle;
     const youtubeThumbnailUrl = body.thumbnail_url || body.thumbnailUrl || null;
     const youtubeCategoryId = body.category_id || body.categoryId || null;
     const rawMadeForKids = body.made_for_kids ?? body.madeForKids;
@@ -134,7 +173,10 @@ export async function POST(req) {
     const rawAiGenerated = body.ai_generated ?? body.aiGenerated;
     const youtubeAiGenerated = typeof rawAiGenerated === 'boolean' ? rawAiGenerated : undefined;
 
-    if (targetPlatforms.includes('youtube') && (!youtubeTitle || !mediaUrl || !youtubeDescription)) {
+    if (
+      targetPlatforms.includes('youtube') &&
+      (!youtubeTitle || !mediaUrl || (!youtubeDescriptionInput && !caption))
+    ) {
       return apiJsonResponse(
         { error: 'For YouTube posting, you must provide: post_title, media_url, and description. thumbnail_url is optional.' },
         400
@@ -211,10 +253,13 @@ export async function POST(req) {
           uploadAsPrivate,
           youtubeTitle,
           youtubeDescription,
+          youtubeDescriptionInput: youtubeDescriptionInput || null,
+          youtubeDescriptionSource,
           youtubeThumbnailUrl,
           categoryId: youtubeCategoryId,
           madeForKids: youtubeMadeForKids,
           aiGenerated: youtubeAiGenerated,
+          apiRequest,
         },
       };
 

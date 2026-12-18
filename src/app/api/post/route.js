@@ -80,7 +80,14 @@ export async function POST(req) {
     } = body;
 
     const ytTitle = (youtube_title || caption || 'PostHive Upload').trim().slice(0, 100);
-    const ytDescription = (youtube_description || caption || '').trim();
+    const youtubeDescriptionInput = (youtube_description || '').trim();
+    const captionText = (caption || '').trim();
+    const ytDescription = youtubeDescriptionInput || captionText || ytTitle;
+    const youtubeDescriptionSource = youtubeDescriptionInput
+      ? 'youtube_description'
+      : captionText
+        ? 'caption'
+        : 'youtube_title';
     const ytOptions = {
       privacyStatus: youtube_privacy_status || 'public',
       tags: youtube_tags || null,
@@ -126,6 +133,8 @@ export async function POST(req) {
         initialResults._scheduled_meta = {
           youtubeTitle: ytTitle,
           youtubeDescription: ytDescription,
+          youtubeDescriptionInput: youtubeDescriptionInput || null,
+          youtubeDescriptionSource,
           youtubeThumbnailUrl: ytThumb,
           privacyStatus: ytOptions.privacyStatus,
           tags: ytOptions.tags,

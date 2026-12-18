@@ -286,19 +286,31 @@ function PostCard({ post, onCancel, onViewDetails, cancelling, now }) {
 function PostDetailsModal({ post, onClose }) {
   const scheduledMeta = post.results?._scheduled_meta || {};
   const youtubeResult = post.results?.youtube || {};
+  const apiRequest = scheduledMeta.apiRequest;
+  const youtubeDescription =
+    scheduledMeta.youtubeDescription || post.caption || scheduledMeta.youtubeTitle;
+  const descriptionSource =
+    scheduledMeta.youtubeDescriptionSource ||
+    (scheduledMeta.youtubeDescription
+      ? 'Saved YouTube description'
+      : post.caption
+        ? 'Post caption fallback'
+        : 'Video title fallback');
   const fields = [
     ['Title', scheduledMeta.youtubeTitle || post.caption],
-    ['Description', scheduledMeta.youtubeDescription],
+    ['Description sent to YouTube', youtubeDescription],
+    ['Description supplied', scheduledMeta.youtubeDescriptionInput ?? scheduledMeta.youtubeDescription],
+    ['Description source', descriptionSource],
     ['Video URL', scheduledMeta.mediaUrl || post.media_url],
     ['Video content type', scheduledMeta.mediaType || post.media_type],
-    ['Detected as video', scheduledMeta.isVideo],
+    ['Detected as video', scheduledMeta.isVideo ?? post.media_type?.startsWith('video/')],
     ['Thumbnail URL', scheduledMeta.youtubeThumbnailUrl],
-    ['Privacy', scheduledMeta.uploadAsPrivate ? 'private' : scheduledMeta.privacyStatus],
-    ['Upload as private', scheduledMeta.uploadAsPrivate],
+    ['Privacy sent to YouTube', scheduledMeta.uploadAsPrivate ? 'private' : (scheduledMeta.privacyStatus || 'public')],
+    ['Upload as private', scheduledMeta.uploadAsPrivate ?? false],
     ['Tags', scheduledMeta.tags],
     ['Category ID', scheduledMeta.categoryId],
-    ['Made for kids', scheduledMeta.madeForKids],
-    ['AI-generated disclosure', scheduledMeta.aiGenerated],
+    ['Made for kids', typeof scheduledMeta.madeForKids === 'boolean' ? scheduledMeta.madeForKids : 'Not sent (YouTube default)'],
+    ['AI-generated disclosure', typeof scheduledMeta.aiGenerated === 'boolean' ? scheduledMeta.aiGenerated : 'Not sent (YouTube default)'],
     ['Scheduled at', post.scheduled_at],
   ];
 
@@ -352,7 +364,27 @@ function PostDetailsModal({ post, onClose }) {
           </div>
 
           <div>
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 mb-2">YouTube fields submitted</h3>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 mb-2">Fields sent to PostHive API</h3>
+            {apiRequest && Object.keys(apiRequest).length > 0 ? (
+              <dl className="divide-y divide-zinc-100 dark:divide-zinc-800 border-y border-zinc-100 dark:border-zinc-800">
+                {Object.entries(apiRequest).map(([key, value]) => (
+                  <div key={key} className="grid grid-cols-1 sm:grid-cols-[160px_1fr] gap-1 sm:gap-4 py-2.5 text-sm">
+                    <dt className="font-mono text-xs text-zinc-500">{key}</dt>
+                    <dd className="text-zinc-800 dark:text-zinc-200 break-words whitespace-pre-wrap">
+                      {formatValue(value)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            ) : (
+              <p className="text-xs text-zinc-500 border-y border-zinc-100 dark:border-zinc-800 py-3">
+                No API request payload was saved for this post.
+              </p>
+            )}
+          </div>
+
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 mb-2">Effective YouTube upload data</h3>
             <dl className="divide-y divide-zinc-100 dark:divide-zinc-800 border-y border-zinc-100 dark:border-zinc-800">
               {fields.map(([label, value]) => (
                 <div key={label} className="grid grid-cols-1 sm:grid-cols-[160px_1fr] gap-1 sm:gap-4 py-2.5 text-sm">

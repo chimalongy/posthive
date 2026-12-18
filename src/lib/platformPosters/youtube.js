@@ -71,10 +71,11 @@ export async function postToYouTube(
         ? thumbnailUrl
         : options || {};
 
+  const isMimeType =
+    typeof description === 'string' &&
+    /^(?:video|image)\/[a-z0-9.+-]+$/i.test(description.trim());
   const resolvedDescription =
-    typeof description === 'string' && !description.includes('/')
-      ? description
-      : '';
+    typeof description === 'string' && !isMimeType ? description : '';
   const resolvedThumbnail =
     typeof thumbnailUrl === 'string' ? thumbnailUrl : null;
 
