@@ -25,7 +25,24 @@ export async function GET() {
       [user.id]
     );
 
-    return Response.json({ posts: res.rows });
+    const posts = res.rows.map((post) => {
+      const results = post.results && typeof post.results === 'object'
+        ? Object.fromEntries(
+            Object.entries(post.results).map(([key, value]) => [
+              key,
+              value && typeof value === 'object' && !Array.isArray(value)
+                ? Object.fromEntries(
+                    Object.entries(value).filter(([field]) => field !== 'updatedTokens')
+                  )
+                : value,
+            ])
+          )
+        : post.results;
+
+      return { ...post, results };
+    });
+
+    return Response.json({ posts });
   } catch (err) {
     console.error('GET /api/schedule error:', err);
     return Response.json({ error: 'Internal Server Error' }, { status: 500 });

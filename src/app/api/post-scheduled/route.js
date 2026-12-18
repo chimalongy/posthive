@@ -154,11 +154,12 @@ async function handler(req) {
           continue;
       }
 
-      results.push({ ...result, platform: platformName });
+      const { updatedTokens, ...publicResult } = result;
+      results.push({ ...publicResult, platform: platformName });
 
       // Persist refreshed tokens if platform updated them
-      if (result.updatedTokens) {
-        const updated = { ...creds, ...result.updatedTokens };
+      if (updatedTokens) {
+        const updated = { ...creds, ...updatedTokens };
         await query(
           'UPDATE connected_platforms SET credentials = $1 WHERE id = $2',
           [JSON.stringify(updated), platformRecord.id]
@@ -178,12 +179,17 @@ async function handler(req) {
   const resultsMap = {};
   results.forEach((r) => { resultsMap[r.platform] = r; });
 
-  // 7. Update the post record — overwrite results (removes _scheduled_meta, writes real results)
+  // Keep the submitted payload available for post details after delivery completes.
+  const finalResults = {
+    ...(scheduledMeta ? { _scheduled_meta: scheduledMeta } : {}),
+    ...resultsMap,
+  };
+
   await query(
     `UPDATE posts
      SET status = $1, results = $2, qstash_message_id = NULL
      WHERE id = $3`,
-    [postStatus, JSON.stringify(resultsMap), postId]
+    [postStatus, JSON.stringify(finalResults), postId]
   );
 
   console.log(`[post-scheduled] Post ${postId} finished with status "${postStatus}"`);

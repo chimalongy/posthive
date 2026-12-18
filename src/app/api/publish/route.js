@@ -255,6 +255,7 @@ export async function POST(req) {
             `UPDATE posts SET status = 'failed', results = $1::jsonb WHERE id = $2`,
             [
               JSON.stringify({
+                ...scheduledMeta,
                 error: `Failed to enqueue scheduled post: ${qstashErr.message}`,
               }),
               postId,

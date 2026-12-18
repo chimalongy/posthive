@@ -161,7 +161,13 @@ export async function POST(req) {
         } catch (queueError) {
           await query(
             `UPDATE posts SET status = 'failed', results = $1::jsonb WHERE id = $2`,
-            [JSON.stringify({ error: `Failed to enqueue scheduled post: ${queueError.message}` }), postId]
+            [
+              JSON.stringify({
+                ...initialResults,
+                error: `Failed to enqueue scheduled post: ${queueError.message}`,
+              }),
+              postId,
+            ]
           );
           throw queueError;
         }

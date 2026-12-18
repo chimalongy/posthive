@@ -5,7 +5,7 @@ import Link from 'next/link';
 import {
   ChevronLeft, ChevronRight, Clock, X, Ban, Plus,
   Calendar, Video, CheckCircle, XCircle, AlertCircle,
-  Loader2, Timer, Hourglass,
+  Loader2, Timer, Hourglass, Eye,
 } from 'lucide-react';
 
 // ── Platform colour map ───────────────────────────────────────────────────────
@@ -212,7 +212,7 @@ function StatusBanner({ post, now }) {
 }
 
 // ── Post detail card ──────────────────────────────────────────────────────────
-function PostCard({ post, onCancel, cancelling, now }) {
+function PostCard({ post, onCancel, onViewDetails, cancelling, now }) {
   const isScheduled = post.status === 'scheduled';
   const isVideo = post.media_type?.startsWith('video/');
 
@@ -226,7 +226,16 @@ function PostCard({ post, onCancel, cancelling, now }) {
       {post.media_url && (
         <div className="rounded-xl overflow-hidden bg-zinc-100 dark:bg-zinc-800">
           {isVideo
-            ? <div className="flex items-center justify-center h-20"><Video className="w-8 h-8 text-zinc-400" /></div>
+            ? (
+              <button
+                type="button"
+                onClick={() => onViewDetails(post)}
+                className="w-full flex items-center justify-center h-20 hover:bg-zinc-200 dark:hover:bg-zinc-700 transition-colors"
+                aria-label={`View details for ${post.caption || 'scheduled video'}`}
+              >
+                <Video className="w-8 h-8 text-zinc-400" />
+              </button>
+            )
             : <img src={post.media_url} alt="" className="w-full max-h-32 object-cover" />
           }
         </div>
@@ -249,6 +258,14 @@ function PostCard({ post, onCancel, cancelling, now }) {
       {/* Status banner — the main visual change */}
       <StatusBanner post={post} now={now} />
 
+      <button
+        type="button"
+        onClick={() => onViewDetails(post)}
+        className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl text-xs font-medium border border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors"
+      >
+        <Eye className="w-3.5 h-3.5" /> View post data
+      </button>
+
       {/* Cancel button — show for any post still in 'scheduled' status */}
       {isScheduled && (
         <button
@@ -262,6 +279,111 @@ function PostCard({ post, onCancel, cancelling, now }) {
           }
         </button>
       )}
+    </div>
+  );
+}
+
+function PostDetailsModal({ post, onClose }) {
+  const scheduledMeta = post.results?._scheduled_meta || {};
+  const youtubeResult = post.results?.youtube || {};
+  const fields = [
+    ['Title', scheduledMeta.youtubeTitle || post.caption],
+    ['Description', scheduledMeta.youtubeDescription],
+    ['Video URL', scheduledMeta.mediaUrl || post.media_url],
+    ['Video content type', scheduledMeta.mediaType || post.media_type],
+    ['Detected as video', scheduledMeta.isVideo],
+    ['Thumbnail URL', scheduledMeta.youtubeThumbnailUrl],
+    ['Privacy', scheduledMeta.uploadAsPrivate ? 'private' : scheduledMeta.privacyStatus],
+    ['Upload as private', scheduledMeta.uploadAsPrivate],
+    ['Tags', scheduledMeta.tags],
+    ['Category ID', scheduledMeta.categoryId],
+    ['Made for kids', scheduledMeta.madeForKids],
+    ['AI-generated disclosure', scheduledMeta.aiGenerated],
+    ['Scheduled at', post.scheduled_at],
+  ];
+
+  const formatValue = (value) => {
+    if (value === undefined || value === null || value === '') return 'Not provided';
+    if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+    if (Array.isArray(value)) return value.length ? value.join(', ') : 'None';
+    if (typeof value === 'object') return JSON.stringify(value, null, 2);
+    return String(value);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4"
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="post-details-title"
+        className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 shadow-xl"
+      >
+        <div className="sticky top-0 flex items-start justify-between gap-4 px-5 py-4 bg-white dark:bg-zinc-900 border-b border-zinc-100 dark:border-zinc-800">
+          <div className="min-w-0">
+            <h2 id="post-details-title" className="text-base font-semibold">Scheduled post data</h2>
+            <p className="text-xs text-zinc-500 mt-1 truncate">{post.caption || 'Untitled post'}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg hover:bg-zinc-100 dark:hover:bg-zinc-800"
+            aria-label="Close post details"
+          >
+            <X className="w-4 h-4 text-zinc-500" />
+          </button>
+        </div>
+
+        <div className="p-5 space-y-5">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className={`px-2 py-1 rounded-full font-medium capitalize ${chipClass(post.status)}`}>{post.status}</span>
+            {post.platforms?.map((platform) => (
+              <span key={platform} className={`px-2 py-1 rounded-full border capitalize ${PLATFORM_COLORS[platform]?.badge || ''}`}>
+                {platform}
+              </span>
+            ))}
+            {post.qstash_message_id && (
+              <span className="text-zinc-500">QStash ID: {post.qstash_message_id}</span>
+            )}
+          </div>
+
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 mb-2">YouTube fields submitted</h3>
+            <dl className="divide-y divide-zinc-100 dark:divide-zinc-800 border-y border-zinc-100 dark:border-zinc-800">
+              {fields.map(([label, value]) => (
+                <div key={label} className="grid grid-cols-1 sm:grid-cols-[160px_1fr] gap-1 sm:gap-4 py-2.5 text-sm">
+                  <dt className="text-zinc-500">{label}</dt>
+                  <dd className="text-zinc-800 dark:text-zinc-200 break-words whitespace-pre-wrap">{formatValue(value)}</dd>
+                </div>
+              ))}
+            </dl>
+            {!post.results?._scheduled_meta && (
+              <p className="text-xs text-amber-600 dark:text-amber-400 mt-2">
+                Detailed submission metadata was not saved for this older post.
+              </p>
+            )}
+          </div>
+
+          <div>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-zinc-500 mb-2">YouTube delivery result</h3>
+            <pre className="p-3 rounded-xl bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 text-xs text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap break-words overflow-x-auto">
+              {Object.keys(youtubeResult).length
+                ? JSON.stringify(youtubeResult, null, 2)
+                : JSON.stringify(
+                    post.results?.error
+                      ? { error: post.results.error }
+                      : { message: 'No YouTube delivery result recorded yet.' },
+                    null,
+                    2
+                  )}
+            </pre>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }
@@ -288,6 +410,7 @@ export default function SchedulePage() {
   const [selectedDay, setSelectedDay] = useState(null);
   const [cancelling, setCancelling]   = useState(null);
   const [cancelError, setCancelError] = useState('');
+  const [detailsPostId, setDetailsPostId] = useState(null);
 
   const fetchPosts = useCallback(async () => {
     try {
@@ -334,6 +457,7 @@ export default function SchedulePage() {
 
   const selectedKey   = selectedDay ? toDateKey(selectedDay) : null;
   const selectedPosts = selectedKey ? (postsByDay[selectedKey] || []) : [];
+  const detailsPost = posts.find((post) => post.id === detailsPostId) || null;
 
   const upcomingPosts = posts
     .filter(p => p.status === 'scheduled' && new Date(p.scheduled_at) > now)
@@ -495,7 +619,7 @@ export default function SchedulePage() {
                   </div>
                 ) : (
                   selectedPosts.map(post => (
-                    <PostCard key={post.id} post={post} onCancel={handleCancel} cancelling={cancelling} now={now} />
+                  <PostCard key={post.id} post={post} onCancel={handleCancel} onViewDetails={(item) => setDetailsPostId(item.id)} cancelling={cancelling} now={now} />
                   ))
                 )}
               </div>
@@ -522,7 +646,7 @@ export default function SchedulePage() {
                   upcomingPosts.map(post => {
                     const d = new Date(post.scheduled_at);
                     return (
-                      <button key={post.id} onClick={() => { setYear(d.getFullYear()); setMonth(d.getMonth()); setSelectedDay(d); }}
+                      <button key={post.id} onClick={() => { setYear(d.getFullYear()); setMonth(d.getMonth()); setSelectedDay(d); setDetailsPostId(post.id); }}
                         className="w-full text-left flex items-start gap-3 p-3 rounded-xl hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors">
                         <div className="shrink-0 w-11 text-center rounded-xl border border-zinc-200 dark:border-zinc-700 bg-zinc-50 dark:bg-zinc-800 py-1">
                           <p className="text-xs text-zinc-500 leading-none">{MONTHS[d.getMonth()].slice(0,3)}</p>
@@ -540,6 +664,9 @@ export default function SchedulePage() {
                   })
                 )}
               </div>
+              {detailsPost && (
+                <PostDetailsModal post={detailsPost} onClose={() => setDetailsPostId(null)} />
+              )}
             </div>
           )}
 
