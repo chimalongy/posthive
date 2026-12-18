@@ -664,9 +664,6 @@ export default function SchedulePage() {
                   })
                 )}
               </div>
-              {detailsPost && (
-                <PostDetailsModal post={detailsPost} onClose={() => setDetailsPostId(null)} />
-              )}
             </div>
           )}
 
@@ -687,6 +684,9 @@ export default function SchedulePage() {
               ))}
             </div>
           </div>
+          {detailsPost && (
+            <PostDetailsModal post={detailsPost} onClose={() => setDetailsPostId(null)} />
+          )}
         </div>
       </div>
     </div>
