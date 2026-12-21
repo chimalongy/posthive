@@ -311,6 +311,10 @@ function PostDetailsModal({ post, onClose }) {
     ['Category ID', scheduledMeta.categoryId],
     ['Made for kids', typeof scheduledMeta.madeForKids === 'boolean' ? scheduledMeta.madeForKids : 'Not sent (YouTube default)'],
     ['AI-generated disclosure', typeof scheduledMeta.aiGenerated === 'boolean' ? scheduledMeta.aiGenerated : 'Not sent (YouTube default)'],
+    ['Video language', scheduledMeta.videoLanguage],
+    ['Audio language', scheduledMeta.audioLanguage],
+    ['Notify subscribers', scheduledMeta.notifySubscribers ?? true],
+    ['Recording details', scheduledMeta.recordingDetails],
     ['Scheduled at', post.scheduled_at],
   ];
 

@@ -7,6 +7,7 @@ import { postToBluesky } from '@/lib/platformPosters/bluesky';
 import { postToMastodon } from '@/lib/platformPosters/mastodon';
 import { query } from '@/lib/db';
 import { authenticateApiKey, apiJsonResponse } from '@/lib/apiKeyAuth';
+import { parseYoutubeOptions } from '@/lib/youtubeOptions';
 
 const supportedPlatforms = ['facebook', 'instagram', 'twitter', 'youtube', 'tiktok', 'bluesky', 'mastodon'];
 const scheduledApiRequestFields = new Set([
@@ -38,6 +39,30 @@ const scheduledApiRequestFields = new Set([
   'aiGenerated',
   'youtube_schedule_type',
   'youtube_schedule',
+  'video_language',
+  'default_language',
+  'defaultLanguage',
+  'youtube_video_language',
+  'youtubeVideoLanguage',
+  'videoLanguage',
+  'audio_language',
+  'default_audio_language',
+  'defaultAudioLanguage',
+  'youtube_audio_language',
+  'youtubeAudioLanguage',
+  'audioLanguage',
+  'notify_subscribers',
+  'notifySubscribers',
+  'youtube_notify_subscribers',
+  'youtubeNotifySubscribers',
+  'recording_date',
+  'youtube_recording_date',
+  'youtubeRecordingDate',
+  'recordingDate',
+  'recording_location',
+  'youtube_recording_location',
+  'youtubeRecordingLocation',
+  'recordingLocation',
 ]);
 
 /**
@@ -172,6 +197,13 @@ export async function POST(req) {
     const youtubeMadeForKids = typeof rawMadeForKids === 'boolean' ? rawMadeForKids : undefined;
     const rawAiGenerated = body.ai_generated ?? body.aiGenerated;
     const youtubeAiGenerated = typeof rawAiGenerated === 'boolean' ? rawAiGenerated : undefined;
+    const youtubeOptionsResult = targetPlatforms.includes('youtube')
+      ? parseYoutubeOptions(body)
+      : { options: {} };
+    if (youtubeOptionsResult.error) {
+      return apiJsonResponse({ error: youtubeOptionsResult.error }, 400);
+    }
+    const youtubeOptions = youtubeOptionsResult.options;
 
     if (
       targetPlatforms.includes('youtube') &&
@@ -259,6 +291,7 @@ export async function POST(req) {
           categoryId: youtubeCategoryId,
           madeForKids: youtubeMadeForKids,
           aiGenerated: youtubeAiGenerated,
+          ...youtubeOptions,
           apiRequest,
         },
       };
@@ -356,6 +389,7 @@ export async function POST(req) {
               categoryId: youtubeCategoryId,
               madeForKids: youtubeMadeForKids,
               aiGenerated: youtubeAiGenerated,
+              ...youtubeOptions,
             }
           );
           break;

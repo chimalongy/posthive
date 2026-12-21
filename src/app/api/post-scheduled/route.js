@@ -135,6 +135,18 @@ async function handler(req) {
             ...(typeof scheduledMeta?.aiGenerated === 'boolean'
               ? { aiGenerated: scheduledMeta.aiGenerated }
               : {}),
+            ...(scheduledMeta?.videoLanguage
+              ? { videoLanguage: scheduledMeta.videoLanguage }
+              : {}),
+            ...(scheduledMeta?.audioLanguage
+              ? { audioLanguage: scheduledMeta.audioLanguage }
+              : {}),
+            ...(typeof scheduledMeta?.notifySubscribers === 'boolean'
+              ? { notifySubscribers: scheduledMeta.notifySubscribers }
+              : {}),
+            ...(scheduledMeta?.recordingDetails
+              ? { recordingDetails: scheduledMeta.recordingDetails }
+              : {}),
           });
           break;
         }

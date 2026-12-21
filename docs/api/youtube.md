@@ -28,7 +28,17 @@ YouTube requires a public video URL.
   "tags": ["posthive", "video"],
   "category_id": "22",
   "made_for_kids": false,
-  "ai_generated": false
+  "ai_generated": false,
+  "video_language": "en",
+  "audio_language": "en-US",
+  "notify_subscribers": true,
+  "recording_date": "2026-10-08",
+  "recording_location": {
+    "description": "San Francisco, California",
+    "latitude": 37.7749,
+    "longitude": -122.4194,
+    "altitude": 16
+  }
 }
 ```
 
@@ -62,4 +72,9 @@ PostHive uses QStash for the delayed delivery, then calls YouTube Data API v3 at
 | `category_id` | string | No | YouTube category ID |
 | `made_for_kids` | boolean | No | YouTube child-directed designation |
 | `ai_generated` | boolean | No | Synthetic media declaration |
+| `video_language` | string | No | BCP-47 language tag for the video's default language |
+| `audio_language` | string | No | BCP-47 language tag for the video's spoken audio |
+| `notify_subscribers` | boolean | No | Whether YouTube should notify subscribers; defaults to `true` |
+| `recording_date` | string | No | ISO-8601 recording date or datetime |
+| `recording_location` | object or string | No | Location description and/or coordinates. Defaults to `California, United States` when omitted or empty. Object fields: `description`, `latitude`, `longitude`, and optional `altitude`; latitude and longitude must be supplied together. |
 | `scheduled_at` | string | No | ISO-8601 publication time |

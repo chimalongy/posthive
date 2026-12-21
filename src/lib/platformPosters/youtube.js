@@ -137,6 +137,8 @@ export async function postToYouTube(
       description: (resolvedDescription || titleOrCaption || '').trim(),
       ...(normalizeTags(opts.tags).length ? { tags: normalizeTags(opts.tags) } : {}),
       ...(opts.categoryId ? { categoryId: String(opts.categoryId).trim() } : {}),
+      ...(opts.videoLanguage ? { defaultLanguage: opts.videoLanguage } : {}),
+      ...(opts.audioLanguage ? { defaultAudioLanguage: opts.audioLanguage } : {}),
     };
 
     // YouTube requires scheduled uploads to remain private until publishAt.
@@ -147,9 +149,21 @@ export async function postToYouTube(
       ...(typeof opts.madeForKids === 'boolean' ? { selfDeclaredMadeForKids: opts.madeForKids } : {}),
       ...(typeof opts.aiGenerated === 'boolean' ? { selfDeclaredContainsSyntheticMedia: opts.aiGenerated } : {}),
     };
+    const requestParts = ['snippet', 'status'];
+    const uploadBody = { snippet, status };
+    if (opts.recordingDetails) {
+      requestParts.push('recordingDetails');
+      uploadBody.recordingDetails = opts.recordingDetails;
+    }
+
+    const uploadParams = new URLSearchParams({
+      uploadType: 'resumable',
+      part: requestParts.join(','),
+      notifySubscribers: String(opts.notifySubscribers !== false),
+    });
 
     const initiateRes = await fetch(
-      'https://www.googleapis.com/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status',
+      `https://www.googleapis.com/upload/youtube/v3/videos?${uploadParams}`,
       {
         method: 'POST',
         headers: {
@@ -158,7 +172,7 @@ export async function postToYouTube(
           'X-Upload-Content-Type': contentType,
           'X-Upload-Content-Length': String(videoBuffer.length),
         },
-        body: JSON.stringify({ snippet, status }),
+        body: JSON.stringify(uploadBody),
       }
     );
     if (!initiateRes.ok) {

@@ -7,6 +7,7 @@ import { postToBluesky } from '@/lib/platformPosters/bluesky';
 import { postToMastodon } from '@/lib/platformPosters/mastodon';
 import { query } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
+import { parseYoutubeOptions } from '@/lib/youtubeOptions';
 
 export async function GET() {
   try {
@@ -88,12 +89,23 @@ export async function POST(req) {
       : captionText
         ? 'caption'
         : 'youtube_title';
+    const youtubeOptionsResult =
+      Array.isArray(selectedPlatformNames) && selectedPlatformNames.includes('youtube')
+      ? parseYoutubeOptions(body)
+      : { options: {} };
+    if (youtubeOptionsResult.error) {
+      return new Response(JSON.stringify({ error: youtubeOptionsResult.error }), {
+        status: 400,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
     const ytOptions = {
       privacyStatus: youtube_privacy_status || 'public',
       tags: youtube_tags || null,
       categoryId: youtube_category_id || null,
       ...(typeof youtube_made_for_kids === 'boolean' ? { madeForKids: youtube_made_for_kids } : {}),
       ...(typeof youtube_ai_generated === 'boolean' ? { aiGenerated: youtube_ai_generated } : {}),
+      ...youtubeOptionsResult.options,
     };
     const ytThumb = youtube_thumbnail_url?.trim() || null;
 
@@ -141,6 +153,10 @@ export async function POST(req) {
           categoryId: ytOptions.categoryId,
           madeForKids: ytOptions.madeForKids,
           aiGenerated: ytOptions.aiGenerated,
+          videoLanguage: ytOptions.videoLanguage,
+          audioLanguage: ytOptions.audioLanguage,
+          notifySubscribers: ytOptions.notifySubscribers,
+          recordingDetails: ytOptions.recordingDetails,
         };
       }
 

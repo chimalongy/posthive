@@ -49,6 +49,14 @@ function NewPostContent() {
   const [youtubeThumbnailUrl, setYoutubeThumbnailUrl] = useState('');
   const [youtubeMadeForKids, setYoutubeMadeForKids] = useState(false);
   const [youtubeAiGenerated, setYoutubeAiGenerated] = useState(false);
+  const [youtubeVideoLanguage, setYoutubeVideoLanguage] = useState('');
+  const [youtubeAudioLanguage, setYoutubeAudioLanguage] = useState('');
+  const [youtubeNotifySubscribers, setYoutubeNotifySubscribers] = useState(true);
+  const [youtubeRecordingDate, setYoutubeRecordingDate] = useState('');
+  const [youtubeLocationDescription, setYoutubeLocationDescription] = useState('');
+  const [youtubeLatitude, setYoutubeLatitude] = useState('');
+  const [youtubeLongitude, setYoutubeLongitude] = useState('');
+  const [youtubeAltitude, setYoutubeAltitude] = useState('');
 
   const fetchData = useCallback(async () => {
     try {
@@ -103,6 +111,18 @@ function NewPostContent() {
           youtube_thumbnail_url: youtubeThumbnailUrl.trim() || undefined,
           youtube_made_for_kids: youtubeMadeForKids,
           youtube_ai_generated: youtubeAiGenerated,
+          youtube_video_language: youtubeVideoLanguage.trim() || undefined,
+          youtube_audio_language: youtubeAudioLanguage.trim() || undefined,
+          youtube_notify_subscribers: youtubeNotifySubscribers,
+          youtube_recording_date: youtubeRecordingDate || undefined,
+          youtube_recording_location: {
+            ...(youtubeLocationDescription.trim()
+              ? { description: youtubeLocationDescription.trim() }
+              : {}),
+            ...(youtubeLatitude.trim() ? { latitude: youtubeLatitude.trim() } : {}),
+            ...(youtubeLongitude.trim() ? { longitude: youtubeLongitude.trim() } : {}),
+            ...(youtubeAltitude.trim() ? { altitude: youtubeAltitude.trim() } : {}),
+          },
         }),
         ...(postMode === 'schedule' && {
           scheduled_at: new Date(scheduledAt).toISOString(),
@@ -478,6 +498,113 @@ function NewPostContent() {
                         />
                         AI-generated / altered content
                       </label>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                          Video language <span className="text-zinc-400">(BCP-47, e.g. en)</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={youtubeVideoLanguage}
+                          onChange={(e) => setYoutubeVideoLanguage(e.target.value)}
+                          placeholder="en"
+                          className="w-full border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 focus:ring-2 focus:ring-red-500 outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                          Audio language <span className="text-zinc-400">(BCP-47, e.g. en-US)</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={youtubeAudioLanguage}
+                          onChange={(e) => setYoutubeAudioLanguage(e.target.value)}
+                          placeholder="en-US"
+                          className="w-full border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 focus:ring-2 focus:ring-red-500 outline-none"
+                        />
+                      </div>
+
+                      <label className="sm:col-span-2 flex items-center gap-2 text-xs text-zinc-700 dark:text-zinc-300 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={youtubeNotifySubscribers}
+                          onChange={(e) => setYoutubeNotifySubscribers(e.target.checked)}
+                          className="rounded border-zinc-300 text-red-600 focus:ring-red-500"
+                        />
+                        Notify subscribers when this video is published
+                      </label>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                          Recording date
+                        </label>
+                        <input
+                          type="date"
+                          value={youtubeRecordingDate}
+                          onChange={(e) => setYoutubeRecordingDate(e.target.value)}
+                          className="w-full border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 focus:ring-2 focus:ring-red-500 outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                          Recording location description <span className="text-zinc-400">(defaults to California, United States)</span>
+                        </label>
+                        <input
+                          type="text"
+                          value={youtubeLocationDescription}
+                          onChange={(e) => setYoutubeLocationDescription(e.target.value)}
+                          placeholder="City, venue, or place"
+                          className="w-full border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 focus:ring-2 focus:ring-red-500 outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                          Latitude
+                        </label>
+                        <input
+                          type="number"
+                          min="-90"
+                          max="90"
+                          step="any"
+                          value={youtubeLatitude}
+                          onChange={(e) => setYoutubeLatitude(e.target.value)}
+                          placeholder="Optional"
+                          className="w-full border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 focus:ring-2 focus:ring-red-500 outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                          Longitude
+                        </label>
+                        <input
+                          type="number"
+                          min="-180"
+                          max="180"
+                          step="any"
+                          value={youtubeLongitude}
+                          onChange={(e) => setYoutubeLongitude(e.target.value)}
+                          placeholder="Optional"
+                          className="w-full border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 focus:ring-2 focus:ring-red-500 outline-none"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-medium text-zinc-600 dark:text-zinc-400 mb-1">
+                          Altitude (meters)
+                        </label>
+                        <input
+                          type="number"
+                          step="any"
+                          value={youtubeAltitude}
+                          onChange={(e) => setYoutubeAltitude(e.target.value)}
+                          placeholder="Optional"
+                          className="w-full border border-zinc-300 dark:border-zinc-700 rounded-lg px-3 py-1.5 text-xs bg-white dark:bg-zinc-950 focus:ring-2 focus:ring-red-500 outline-none"
+                        />
+                      </div>
                     </div>
                   </div>
                 )}
