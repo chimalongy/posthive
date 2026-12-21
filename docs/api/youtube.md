@@ -57,7 +57,7 @@ Add `scheduled_at` to schedule the upload:
 }
 ```
 
-PostHive uses QStash for the delayed delivery, then calls YouTube Data API v3 at the scheduled time. YouTube requires scheduled videos to remain private until their publish time.
+PostHive uses QStash for the delayed delivery, then calls YouTube Data API v3 at the scheduled time. YouTube requires scheduled videos to remain private until their publish time. QStash Free supports delays up to 7 days; for farther-future schedules, deploy the [Cloudflare dispatcher](../../cloudflare/) and enable `CLOUDFLARE_SCHEDULE_DISPATCH_ENABLED=true` in the PostHive app environment.
 
 ## Parameters
 

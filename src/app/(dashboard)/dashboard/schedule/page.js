@@ -81,6 +81,11 @@ function StatusBanner({ post, now }) {
             <p className="text-xs text-indigo-500 dark:text-indigo-400">
               {scheduled.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
             </p>
+            {post.results?.qstashDispatchPending && (
+              <p className="text-xs text-indigo-500 dark:text-indigo-400">
+                Cloudflare will queue this once it is within QStash&apos;s 7-day window.
+              </p>
+            )}
           </div>
         </div>
       ) : (
@@ -92,7 +97,9 @@ function StatusBanner({ post, now }) {
             <p className="text-xs text-yellow-600 dark:text-yellow-400">
               {post.qstash_message_id
                 ? `Scheduled ${remaining} ago · waiting for queue delivery…`
-                : 'No queue message recorded; this post may not be queued.'}
+                : post.results?.qstashDispatchPending
+                  ? 'Waiting for Cloudflare to queue this scheduled post.'
+                  : 'No queue message recorded; this post may not be queued.'}
             </p>
           </div>
         </div>
@@ -315,6 +322,16 @@ function PostDetailsModal({ post, onClose }) {
     ['Audio language', scheduledMeta.audioLanguage],
     ['Notify subscribers', scheduledMeta.notifySubscribers ?? true],
     ['Recording details', scheduledMeta.recordingDetails],
+    [
+      'QStash dispatch',
+      post.results?.qstashDispatchPending
+        ? 'Awaiting Cloudflare dispatcher'
+        : post.qstash_message_id
+          ? 'Queued'
+          : post.status === 'scheduled'
+            ? 'Not queued'
+            : 'Delivery no longer queued',
+    ],
     ['Scheduled at', post.scheduled_at],
   ];
 

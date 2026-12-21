@@ -141,6 +141,7 @@ function NewPostContent() {
         setScheduledConfirm({
           postId: data.postId,
           scheduledAt: data.scheduledAt,
+          dispatchPending: data.dispatchPending,
         });
       } else {
         setResults(data.results);
@@ -169,6 +170,14 @@ function NewPostContent() {
     setYoutubeThumbnailUrl('');
     setYoutubeMadeForKids(false);
     setYoutubeAiGenerated(false);
+    setYoutubeVideoLanguage('');
+    setYoutubeAudioLanguage('');
+    setYoutubeNotifySubscribers(true);
+    setYoutubeRecordingDate('');
+    setYoutubeLocationDescription('');
+    setYoutubeLatitude('');
+    setYoutubeLongitude('');
+    setYoutubeAltitude('');
     setError('');
   };
 
@@ -189,6 +198,11 @@ function NewPostContent() {
           <p className="text-base font-medium text-zinc-700 dark:text-zinc-300">
             at {scheduledDate.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
           </p>
+          {scheduledConfirm.dispatchPending && (
+            <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-2">
+              The Cloudflare dispatcher will queue this once it is within QStash&apos;s 7-day window.
+            </p>
+          )}
         </div>
 
 

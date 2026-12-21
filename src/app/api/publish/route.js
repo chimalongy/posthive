@@ -263,6 +263,20 @@ export async function POST(req) {
         );
       }
 
+      const {
+        shouldDeferScheduleToCloudflare,
+        isCloudflareScheduleDispatcherEnabled,
+      } = await import('@/lib/qstash');
+      const qstashDispatchPending = shouldDeferScheduleToCloudflare(scheduleDate);
+      if (qstashDispatchPending && !isCloudflareScheduleDispatcherEnabled()) {
+        return apiJsonResponse(
+          {
+            error: 'Schedules more than 7 days ahead require the Cloudflare dispatcher. Deploy the Worker, set a 32-byte CLOUDFLARE_DISPATCHER_SECRET, enable CLOUDFLARE_SCHEDULE_DISPATCH_ENABLED, and configure QSTASH_TOKEN and NEXT_PUBLIC_APP_URL.',
+          },
+          503
+        );
+      }
+
       // Save media reference to DB
       let mediaId = null;
       if (mediaUrl) {
@@ -276,6 +290,7 @@ export async function POST(req) {
       }
 
       const scheduledMeta = {
+        qstashDispatchPending,
         _scheduled_meta: {
           mediaUrl,
           isVideo,
@@ -313,12 +328,22 @@ export async function POST(req) {
         );
         const postId = postRes.rows[0].id;
 
+        if (qstashDispatchPending) {
+          scheduledResults[targetPlatform] = {
+            scheduled: true,
+            postId,
+            dispatchPending: true,
+          };
+          continue;
+        }
+
         try {
           const { qstashClient, getScheduledPostCallbackUrl } = await import('@/lib/qstash');
           const qstashRes = await qstashClient.publishJSON({
             url: getScheduledPostCallbackUrl(),
             body: { postId, userId },
             notBefore: Math.floor(scheduleDate.getTime() / 1000),
+            deduplicationId: `posthive-scheduled-${postId}`,
           });
 
           await query('UPDATE posts SET qstash_message_id = $1 WHERE id = $2', [qstashRes.messageId, postId]);

@@ -99,6 +99,7 @@ Add `scheduled_at` to any publish request to schedule it instead of posting imme
 > - Must be **ISO 8601** format (UTC recommended).
 > - Must be at least **2 minutes in the future**.
 > - PostHive uses **Upstash QStash** to deliver the post at the scheduled time.
+> - QStash Free supports delays up to **7 days**. For longer schedules, deploy the Cloudflare dispatcher in [`cloudflare/`](../../cloudflare/) and set `CLOUDFLARE_SCHEDULE_DISPATCH_ENABLED=true` in the PostHive app environment. The dispatcher queues long-range posts once they enter QStash's delivery window.
 
 ### Cancel a Scheduled Post
 

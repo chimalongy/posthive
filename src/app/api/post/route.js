@@ -137,7 +137,21 @@ export async function POST(req) {
         );
       }
 
-      const initialResults = {};
+      const {
+        shouldDeferScheduleToCloudflare,
+        isCloudflareScheduleDispatcherEnabled,
+      } = await import('@/lib/qstash');
+      const dispatchPending = shouldDeferScheduleToCloudflare(scheduleDate);
+      if (dispatchPending && !isCloudflareScheduleDispatcherEnabled()) {
+        return new Response(
+          JSON.stringify({
+            error: 'Schedules more than 7 days ahead require the Cloudflare dispatcher. Deploy the Worker, set a 32-byte CLOUDFLARE_DISPATCHER_SECRET, enable CLOUDFLARE_SCHEDULE_DISPATCH_ENABLED, and configure QSTASH_TOKEN and NEXT_PUBLIC_APP_URL.',
+          }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const initialResults = { qstashDispatchPending: dispatchPending };
       const otherPlatforms = [...selectedPlatformNames];
 
       // Persist YouTube metadata for the QStash delayed queue.
@@ -172,13 +186,14 @@ export async function POST(req) {
       let qstashMessageId = null;
 
       // If other platforms exist, enqueue them to QStash
-      if (otherPlatforms.length > 0) {
+      if (otherPlatforms.length > 0 && !dispatchPending) {
         try {
           const { qstashClient, getScheduledPostCallbackUrl } = await import('@/lib/qstash');
           const qstashRes = await qstashClient.publishJSON({
             url: getScheduledPostCallbackUrl(),
             body: { postId, userId: user.id },
             notBefore: Math.floor(scheduleDate.getTime() / 1000),
+            deduplicationId: `posthive-scheduled-${postId}`,
           });
 
           qstashMessageId = qstashRes.messageId;
@@ -204,6 +219,7 @@ export async function POST(req) {
           postId,
           scheduledAt: scheduleDate.toISOString(),
           messageId: qstashMessageId,
+          dispatchPending,
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
