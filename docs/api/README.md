@@ -100,6 +100,31 @@ Add `scheduled_at` to any publish request to schedule it instead of posting imme
 > - Must be at least **2 minutes in the future**.
 > - PostHive uses **Upstash QStash** to deliver the post at the scheduled time.
 
+### Cancel a Scheduled Post
+
+Cancel a scheduled post using its PostHive `postId` from the scheduling response:
+
+```http
+DELETE /api/post/<postId>/cancel
+Authorization: Bearer <your_api_key>
+```
+
+Alternatively, send the key as `x-api-key`. API keys can only cancel posts belonging to their account, and the post must still have `scheduled` status.
+
+```bash
+curl -X DELETE "https://your-posthive-domain.com/api/post/<postId>/cancel" \
+  -H "Authorization: Bearer ph_live_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+```
+
+Successful response:
+
+```json
+{
+  "success": true,
+  "message": "Scheduled post has been cancelled."
+}
+```
+
 ---
 
 ## Response Format

@@ -1,6 +1,7 @@
 import { query } from '@/lib/db';
 import { getSessionUser } from '@/lib/auth';
 import { qstashClient } from '@/lib/qstash';
+import { authenticateApiKey } from '@/lib/apiKeyAuth';
 
 /**
  * DELETE /api/post/[id]/cancel
@@ -11,22 +12,31 @@ import { qstashClient } from '@/lib/qstash';
  *  3. Updates the post status to 'cancelled' in the DB
  */
 export async function DELETE(request, { params }) {
-  const user = await getSessionUser();
-  if (!user) {
-    return Response.json({ error: 'Unauthorized' }, { status: 401 });
-  }
-
-  const { id } = await params;
-
-  if (!id) {
-    return Response.json({ error: 'Missing post ID' }, { status: 400 });
-  }
-
   try {
+    let userId;
+    if (request.headers.get('authorization') || request.headers.get('x-api-key')) {
+      const auth = await authenticateApiKey(request);
+      if (auth.error) {
+        return Response.json({ error: auth.error }, { status: auth.status });
+      }
+      userId = auth.userId;
+    } else {
+      const user = await getSessionUser();
+      if (!user) {
+        return Response.json({ error: 'Unauthorized' }, { status: 401 });
+      }
+      userId = user.id;
+    }
+
+    const { id } = await params;
+    if (!id) {
+      return Response.json({ error: 'Missing post ID' }, { status: 400 });
+    }
+
     // 1. Fetch the post — verify ownership and schedulable status
     const postRes = await query(
       'SELECT id, status, qstash_message_id, results FROM posts WHERE id = $1 AND user_id = $2',
-      [id, user.id]
+      [id, userId]
     );
 
     const post = postRes.rows[0];

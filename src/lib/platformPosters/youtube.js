@@ -184,25 +184,53 @@ export async function postToYouTube(
       throw new Error(uploadData.error?.message || `YouTube video upload failed (${uploadRes.status})`);
     }
 
+    let thumbnailResult = null;
     if (resolvedThumbnail) {
       try {
         const thumbnailRes = await fetch(resolvedThumbnail);
-        if (thumbnailRes.ok) {
-          const thumbnailType = thumbnailRes.headers.get('content-type')?.split(';')[0] || 'image/jpeg';
-          await fetch(
-            `https://www.googleapis.com/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(uploadData.id)}`,
-            {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${accessToken}`,
-                'Content-Type': thumbnailType,
-              },
-              body: Buffer.from(await thumbnailRes.arrayBuffer()),
-            }
-          );
+        if (!thumbnailRes.ok) {
+          throw new Error(`Failed to download thumbnail: HTTP ${thumbnailRes.status}`);
         }
+
+        const thumbnailType = thumbnailRes.headers.get('content-type')?.split(';')[0]?.toLowerCase();
+        if (!['image/jpeg', 'image/png'].includes(thumbnailType)) {
+          throw new Error(`Thumbnail must be JPEG or PNG; received ${thumbnailType || 'unknown content type'}`);
+        }
+
+        const thumbnailBuffer = Buffer.from(await thumbnailRes.arrayBuffer());
+        if (thumbnailBuffer.length < 4 || thumbnailBuffer.length > 50 * 1024 * 1024) {
+          throw new Error('Thumbnail file must be between 4 bytes and 50 MiB');
+        }
+
+        const thumbnailUploadRes = await fetch(
+          `https://youtube.googleapis.com/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(uploadData.id)}`,
+          {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              'Content-Type': thumbnailType,
+              'Content-Length': String(thumbnailBuffer.length),
+            },
+            body: thumbnailBuffer,
+            duplex: 'half',
+          }
+        );
+        const thumbnailResponseText = await thumbnailUploadRes.text();
+        if (!thumbnailUploadRes.ok) {
+          let message = thumbnailResponseText;
+          try {
+            const errorData = JSON.parse(thumbnailResponseText);
+            message = errorData.error?.message || message;
+          } catch {
+            // Keep the response text when YouTube returns a non-JSON error.
+          }
+          throw new Error(`YouTube thumbnail upload failed (${thumbnailUploadRes.status}): ${message}`);
+        }
+
+        thumbnailResult = { success: true };
       } catch (thumbnailError) {
-        console.warn('[YouTube] Thumbnail upload failed:', thumbnailError.message);
+        console.error('[YouTube Data API] Thumbnail upload failed:', thumbnailError);
+        thumbnailResult = { success: false, error: thumbnailError.message };
       }
     }
 
@@ -215,6 +243,7 @@ export async function postToYouTube(
       privacyStatus,
       scheduledAt: publishAt,
       scheduledOnYouTube: Boolean(publishAt),
+      ...(thumbnailResult ? { thumbnail: thumbnailResult } : {}),
       updatedTokens: {
         accessToken: credentials.accessToken,
         refreshToken: credentials.refreshToken,
