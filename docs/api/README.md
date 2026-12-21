@@ -101,6 +101,48 @@ Add `scheduled_at` to any publish request to schedule it instead of posting imme
 > - PostHive uses **Upstash QStash** to deliver the post at the scheduled time.
 > - QStash Free supports delays up to **7 days**. For longer schedules, deploy the Cloudflare dispatcher in [`cloudflare/`](../../cloudflare/) and set `CLOUDFLARE_SCHEDULE_DISPATCH_ENABLED=true` in the PostHive app environment. The dispatcher queues long-range posts once they enter QStash's delivery window.
 
+### Retrieve Scheduled Post Status
+
+Use the API key to retrieve scheduled posts and their latest delivery statuses.
+The list is scoped to the key owner's account and can include posts created
+through the dashboard as well as the API.
+
+```http
+GET /api/schedule
+Authorization: Bearer <your_api_key>
+```
+
+To retrieve one scheduled post, pass the `postId` returned by `POST /api/publish`:
+
+```http
+GET /api/schedule?postId=<postId>
+Authorization: Bearer <your_api_key>
+```
+
+The response contains `posts` with `id`, `status`, `scheduled_at`, `platforms`,
+and `results`. Statuses include `scheduled`, `processing`, `posted`, `partial`,
+`failed`, and `cancelled`. Poll this endpoint when the external app needs a
+fresh status; PostHive does not currently push status changes to external apps.
+
+```json
+{
+  "posts": [
+    {
+      "id": "8c2f9481-a111-4a2d-bb7a-74f7d8ba1b11",
+      "status": "posted",
+      "scheduled_at": "2026-10-10T15:00:00.000Z",
+      "platforms": ["youtube"],
+      "results": {
+        "youtube": {
+          "success": true,
+          "youtubeVideoId": "video-id"
+        }
+      }
+    }
+  ]
+}
+```
+
 ### Cancel a Scheduled Post
 
 Cancel a scheduled post using its PostHive `postId` from the scheduling response:
